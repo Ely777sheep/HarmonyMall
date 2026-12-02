@@ -335,7 +335,7 @@ struct OrderListPage {
       this.reviewingOrder.items.length > 0 ? this.reviewingOrder.items[0] : undefined;
 
     if (firstItem !== undefined) {
-      MallStore.addReview(
+      const added: boolean = MallStore.addReview(
         firstItem.goodsId,
         this.reviewRating,
         firstItem.skuLabel,
@@ -343,6 +343,11 @@ struct OrderListPage {
         this.selectedReviewTags,
         this.reviewingOrder.orderId
       );
+      if (!added) {
+        this.reviewingOrder = undefined;
+        promptAction.showToast({ message: '该订单已评价过，无法重复提交', duration: 1800 });
+        return;
+      }
     }
     this.reviewingOrder = undefined;
     promptAction.showToast({ message: '评价发布成功！恭喜获得 +15 会员积分' });
@@ -545,7 +550,7 @@ struct OrderListPage {
           .fontColor(CommonConstants.TEXT_MUTED)
           .layoutWeight(1)
 
-        Text(`共${this.getOrderTotalQuantity(order)}件  实付 `)
+        Text(`共${this.getOrderTotalQuantity(order)}件  ${order.status === OrderStatus.PENDING_PAY ? '应付' : '实付'} `)
           .fontSize(12)
           .fontColor(CommonConstants.TEXT_SECONDARY)
 

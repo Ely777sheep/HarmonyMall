@@ -298,7 +298,11 @@ struct GoodsDetailPage {
       return;
     }
     const skuLabel: string = `${this.selectedSku.color} / ${this.selectedSku.edition}`;
-    MallStore.addReview(this.goods.id, this.draftRating, skuLabel, cleanText, this.draftTags);
+    const added: boolean = MallStore.addReview(this.goods.id, this.draftRating, skuLabel, cleanText, this.draftTags);
+    if (!added) {
+      promptAction.showToast({ message: '您已经评价过该商品了，每个商品仅可评价一次', duration: 2000 });
+      return;
+    }
     this.showWriteReviewModal = false;
     this.reviewFilter = 'all';
     promptAction.showToast({ message: '评价发布成功！已奖励 +15 会员积分', duration: 2000 });

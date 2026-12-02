@@ -60,6 +60,15 @@ export class MallStore {
     return `${datePart} ${hh}:${mm}`;
   }
 
+  private static getYesterdayDateString(): string {
+    const now: Date = new Date();
+    now.setDate(now.getDate() - 1);
+    const y: number = now.getFullYear();
+    const m: string = MallStore.pad2(now.getMonth() + 1);
+    const d: string = MallStore.pad2(now.getDate());
+    return `${y}-${m}-${d}`;
+  }
+
   private static computeCartTotalCount(items: CartItem[]): number {
     let total: number = 0;
     for (let i: number = 0; i < items.length; i++) {
@@ -1626,6 +1635,26 @@ export class MallStore {
     return matched;
   }
 
+  /**
+   * 当前用户是否已经评价过该商品（用于商品详情页防止重复刷积分）。
+   * 订单评价（带 orderId）不受此限制，一单一次由订单状态机保证。
+   */
+  static hasReviewedGoods(goodsId: string): boolean {
+    const profile: UserProfile = MallStore.getUserProfile();
+    const all: ProductReview[] = AppStorage.get<ProductReview[]>(StorageKeys.REVIEWS) ?? [];
+    for (let i: number = 0; i < all.length; i++) {
+      if (all[i].goodsId === goodsId && all[i].userName === profile.nickname) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * 新增一条商品评价。
+   * 返回 false 表示被拒绝：同一用户对同一商品的「详情页评价」只允许一次，
+   * 否则可以无限发表评价刷 +15 积分。
+   */
   static addReview(
     goodsId: string,
     rating: number,
@@ -1633,7 +1662,12 @@ export class MallStore {
     content: string,
     tags: string[],
     orderId?: string
-  ): void {
+  ): boolean {
+    const fromOrder: boolean = orderId !== undefined && orderId.length > 0;
+    if (!fromOrder && MallStore.hasReviewedGoods(goodsId)) {
+      Logger.warn(TAG, `addReview rejected: goods ${goodsId} already reviewed by current user.`);
+      return false;
+    }
     const profile: UserProfile = MallStore.getUserProfile();
     const all: ProductReview[] = (AppStorage.get<ProductReview[]>(StorageKeys.REVIEWS) ?? []).slice();
     const clampedRating: number = Math.max(1, Math.min(5, rating));
@@ -1673,6 +1707,7 @@ export class MallStore {
         MallStore.commitOrders(orders);
       }
     }
+    return true;
   }
 
   // ==================== User, Points, Balance, City & Settings ====================
@@ -1699,7 +1734,9 @@ export class MallStore {
     }
     const nextProfile: UserProfile = MallStore.cloneUserProfile(profile);
     nextProfile.lastCheckInDate = today;
-    nextProfile.checkInStreak += 1;
+    // 断签（上次签到不是昨天）时连续天数重新从 1 开始，避免跨月累加成虚假连签
+    const yesterday: string = MallStore.getYesterdayDateString();
+    nextProfile.checkInStreak = profile.lastCheckInDate === yesterday ? profile.checkInStreak + 1 : 1;
     nextProfile.points += CommonConstants.DAILY_CHECKIN_POINTS;
     MallStore.updateUserProfile(nextProfile);
     return true;
