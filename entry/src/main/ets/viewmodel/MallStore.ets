@@ -961,14 +961,19 @@ export class MallStore {
   }
 
   static claimCoupon(couponId: string): boolean {
-    let exists: boolean = false;
+    let target: CouponItem | undefined = undefined;
     for (let i: number = 0; i < ALL_COUPONS.length; i++) {
       if (ALL_COUPONS[i].id === couponId) {
-        exists = true;
+        target = ALL_COUPONS[i];
         break;
       }
     }
-    if (!exists) {
+    if (target === undefined) {
+      return false;
+    }
+    // 过期券不再允许领取，否则领到就是一张永远用不掉的废券
+    if (MallStore.isCouponExpired(target)) {
+      Logger.warn(TAG, `claimCoupon rejected: coupon ${couponId} has expired.`);
       return false;
     }
 
@@ -991,6 +996,10 @@ export class MallStore {
       }
     }
     if (target === undefined || target.pointsCost <= 0) {
+      return false;
+    }
+    if (MallStore.isCouponExpired(target)) {
+      Logger.warn(TAG, `redeemCouponWithPoints rejected: coupon ${couponId} has expired.`);
       return false;
     }
 

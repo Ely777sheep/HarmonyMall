@@ -48,6 +48,10 @@ struct CouponCenterPage {
     return this.usedCouponIds.indexOf(couponId) >= 0;
   }
 
+  private isExpired(coupon: CouponItem): boolean {
+    return MallStore.isCouponExpired(coupon);
+  }
+
   private getDisplayedCoupons(): CouponItem[] {
     const result: CouponItem[] = [];
     for (let i: number = 0; i < this.allCoupons.length; i++) {
@@ -57,7 +61,8 @@ struct CouponCenterPage {
       if (this.currentTabIndex === 0) {
         result.push(cp);
       } else if (this.currentTabIndex === 1) {
-        if (claimed && !used) {
+        // 已领取且未使用、且未过期才算「可用券」
+        if (claimed && !used && !this.isExpired(cp)) {
           result.push(cp);
         }
       } else {
@@ -75,10 +80,10 @@ struct CouponCenterPage {
     }
     let count: number = 0;
     for (let i: number = 0; i < this.allCoupons.length; i++) {
-      const id: string = this.allCoupons[i].id;
-      const claimed: boolean = this.isClaimed(id);
-      const used: boolean = this.isUsed(id);
-      if (tabIndex === 1 && claimed && !used) {
+      const cp: CouponItem = this.allCoupons[i];
+      const claimed: boolean = this.isClaimed(cp.id);
+      const used: boolean = this.isUsed(cp.id);
+      if (tabIndex === 1 && claimed && !used && !this.isExpired(cp)) {
         count += 1;
       } else if (tabIndex === 2 && used) {
         count += 1;
@@ -237,7 +242,7 @@ struct CouponCenterPage {
       .height(114)
       .justifyContent(FlexAlign.Center)
       .alignItems(HorizontalAlign.Center)
-      .backgroundColor(this.isUsed(coupon.id) ? '#98A2B3' : (coupon.pointsCost > 0 ? '#23262F' : this.getTheme().primaryColor))
+      .backgroundColor(this.isUsed(coupon.id) || this.isExpired(coupon) ? '#98A2B3' : (coupon.pointsCost > 0 ? '#23262F' : this.getTheme().primaryColor))
       .borderRadius({ topLeft: 12, bottomLeft: 12 })
 
       // Right details block
@@ -278,6 +283,13 @@ struct CouponCenterPage {
 
           if (this.isUsed(coupon.id)) {
             Text('已使用')
+              .fontSize(12)
+              .fontColor(CommonConstants.TEXT_MUTED)
+              .backgroundColor(CommonConstants.PAGE_BG_COLOR)
+              .padding({ left: 12, right: 12, top: 5, bottom: 5 })
+              .borderRadius(14)
+          } else if (this.isExpired(coupon)) {
+            Text('已过期')
               .fontSize(12)
               .fontColor(CommonConstants.TEXT_MUTED)
               .backgroundColor(CommonConstants.PAGE_BG_COLOR)
