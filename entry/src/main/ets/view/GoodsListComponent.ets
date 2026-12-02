@@ -197,8 +197,26 @@ export struct GoodsListComponent {
 
     if (event.type === TouchType.Move) {
       const deltaY: number = currentTouchY - this.touchStartY;
+      if (this.isRefreshing) {
+        return;
+      }
+      if (this.isPullingDown) {
+        // 已进入下拉态：偏移量必须跟随手指实时变化，用户把手指拖回去就等于取消本次刷新
+        if (deltaY > 0) {
+          this.pullOffsetY = Math.min(CommonConstants.REFRESH_MAX_OFFSET, deltaY);
+          this.refreshText = this.pullOffsetY >= CommonConstants.REFRESH_THRESHOLD ?
+            CommonConstants.RELEASE_REFRESH_TEXT : CommonConstants.PULL_DOWN_TEXT;
+          return;
+        }
+        // 拖回到起点以上 → 退出下拉态，本次不刷新
+        this.isPullingDown = false;
+        this.pullOffsetY = 0;
+        this.showRefreshHeader = false;
+        this.refreshText = CommonConstants.PULL_DOWN_TEXT;
+        return;
+      }
       const currentScrollY: number = this.scroller.currentOffset().yOffset;
-      if (currentScrollY <= 2 && deltaY > 12 && !this.isRefreshing) {
+      if (currentScrollY <= 2 && deltaY > 12) {
         this.isPullingDown = true;
         this.showRefreshHeader = true;
         this.pullOffsetY = Math.min(CommonConstants.REFRESH_MAX_OFFSET, deltaY);
@@ -211,7 +229,18 @@ export struct GoodsListComponent {
       return;
     }
 
-    if (event.type === TouchType.Up || event.type === TouchType.Cancel) {
+    if (event.type === TouchType.Cancel) {
+      // 手势被系统打断（斜切 Tab、下拉通知栏、来电等）时必须撤销本次下拉，不能当作松手刷新
+      this.isPullingDown = false;
+      this.pullOffsetY = 0;
+      if (!this.isRefreshing) {
+        this.showRefreshHeader = false;
+        this.refreshText = CommonConstants.PULL_DOWN_TEXT;
+      }
+      return;
+    }
+
+    if (event.type === TouchType.Up) {
       const deltaY: number = currentTouchY - this.touchStartY;
       if (this.isPullingDown) {
         this.isPullingDown = false;
@@ -331,11 +360,15 @@ export struct GoodsListComponent {
         stock: item.stock
       };
     }
-    MallStore.addToCart(item, targetSku, 1);
-    promptAction.showToast({
-      message: `已加入购物车：${item.title.slice(0, 14)}...`,
-      duration: 1400
-    });
+    const added: boolean = MallStore.addToCart(item, targetSku, 1);
+    if (added) {
+      promptAction.showToast({
+        message: `已加入购物车：${item.title.slice(0, 14)}...`,
+        duration: 1400
+      });
+    } else {
+      promptAction.showToast({ message: '该商品已售罄，暂时无法加入购物车', duration: 1600 });
+    }
   }
 
   private handlePriceSortClick(): void {
@@ -1106,7 +1139,8 @@ export struct GoodsListComponent {
           if (this.showRefreshHeader) {
             PutDownRefreshLayout({
               refreshText: this.refreshText,
-              isRefreshing: this.isRefreshing
+              isRefreshing: this.isRefreshing,
+              pullOffset: this.pullOffsetY
             })
           }
 

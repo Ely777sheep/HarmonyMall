@@ -241,8 +241,16 @@ struct OrderListPage {
   }
 
   private handleReorder(order: OrderItem): void {
-    MallStore.reorderToCart(order);
-    promptAction.showToast({ message: '已将订单商品重新加入购物车' });
+    const addedCount: number = MallStore.reorderToCart(order);
+    if (addedCount === 0) {
+      promptAction.showToast({ message: '订单内商品均已售罄，无法再次购买' });
+      return;
+    }
+    if (addedCount < order.items.length) {
+      promptAction.showToast({ message: `部分商品已售罄，已加入 ${addedCount} 件到购物车` });
+    } else {
+      promptAction.showToast({ message: '已将订单商品重新加入购物车' });
+    }
     router.pushUrl({
       url: RouteUrls.CART
     }).catch((err: BusinessError): void => {

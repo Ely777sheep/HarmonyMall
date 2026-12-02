@@ -10,11 +10,19 @@ import { MallStore } from '../viewmodel/MallStore';
 const TAG: string = 'EntryAbility';
 
 export default class EntryAbility extends UIAbility {
+  /**
+   * 持久化数据水合任务。
+   * 首屏必须在它完成后再 loadContent，否则页面会先读到种子数据、
+   * 随后被异步水合覆盖，出现「闪一下旧数据 / 用户设置不生效」的竞态。
+   */
+  private hydrateTask: Promise<void> = Promise.resolve();
+
   onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
     Logger.info(TAG, `Ability onCreate: launchReason=${launchParam.launchReason}, bundle=${want.bundleName ?? ''}`);
     MallStore.initDefaults();
     AccountUtil.init(this.context);
-    MallStore.hydrateFromPreferences(this.context).catch((err: BusinessError): void => {
+    // 不 await：onCreate 是同步回调，把 promise 存下来交给 onWindowStageCreate 等待
+    this.hydrateTask = MallStore.hydrateFromPreferences(this.context).catch((err: BusinessError): void => {
       Logger.error(TAG, `Failed to hydrate store from preferences: ${err.message}`);
     });
   }
@@ -25,20 +33,31 @@ export default class EntryAbility extends UIAbility {
 
   onWindowStageCreate(windowStage: window.WindowStage): void {
     Logger.info(TAG, 'Ability onWindowStageCreate');
+    let mainWindow: window.Window | undefined = undefined;
     try {
-      const mainWindow: window.Window = windowStage.getMainWindowSync();
+      mainWindow = windowStage.getMainWindowSync();
       WindowPrivacyUtil.setMainWindow(mainWindow);
+    } catch (err) {
+      const error: BusinessError = err as BusinessError;
+      Logger.warn(TAG, `getMainWindowSync warning: code=${error.code}, msg=${error.message}`);
+    }
+
+    // 等水合完成后再挂载首屏，保证首屏读到的就是持久化后的数据
+    this.hydrateTask.then((): void => {
       const privacyEnabled: boolean = AppStorage.get<boolean>(StorageKeys.PRIVACY_MODE) ?? false;
       if (privacyEnabled) {
         WindowPrivacyUtil.setPrivacyMode(true).catch((err: BusinessError): void => {
           Logger.warn(TAG, `Apply saved privacy mode failed: ${err.message}`);
         });
       }
-    } catch (err) {
-      const error: BusinessError = err as BusinessError;
-      Logger.warn(TAG, `getMainWindowSync warning: code=${error.code}, msg=${error.message}`);
-    }
+      this.loadMainPage(windowStage);
+    }).catch((err: BusinessError): void => {
+      Logger.error(TAG, `Hydrate task rejected, fallback to seed data: ${err.message}`);
+      this.loadMainPage(windowStage);
+    });
+  }
 
+  private loadMainPage(windowStage: window.WindowStage): void {
     windowStage.loadContent(RouteUrls.LIST_INDEX, (err: BusinessError): void => {
       if (err !== undefined && err !== null && err.code !== 0) {
         Logger.error(TAG, `Failed to load content ${RouteUrls.LIST_INDEX}: code=${err.code}, msg=${err.message}`);

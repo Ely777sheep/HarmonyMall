@@ -635,7 +635,12 @@ export class MallStore {
     MallStore.persistString(PrefKeys.CART_ITEMS, JSON.stringify(nextList));
   }
 
-  static addToCart(goods: GoodsItem, sku: SkuOption, quantity: number): void {
+  static addToCart(goods: GoodsItem, sku: SkuOption, quantity: number): boolean {
+    const available: number = sku.stock;
+    if (available <= 0) {
+      Logger.warn(TAG, `addToCart rejected: sku ${sku.skuId} is out of stock.`);
+      return false;
+    }
     const addQty: number = Math.max(1, quantity);
     const cartKey: string = `${goods.id}_${sku.skuId}`;
     const current: CartItem[] = MallStore.getCartItems();
@@ -646,8 +651,9 @@ export class MallStore {
       const item: CartItem = MallStore.cloneCartItem(current[i]);
       if (item.cartKey === cartKey) {
         found = true;
-        item.quantity = Math.min(sku.stock > 0 ? sku.stock : 99, item.quantity + addQty);
+        item.quantity = Math.min(available, item.quantity + addQty);
         item.price = sku.price;
+        item.stock = available;
         item.selected = true;
       }
       nextList.push(item);
@@ -664,8 +670,8 @@ export class MallStore {
         skuLabel: skuLabel,
         price: sku.price,
         originalPrice: goods.originalPrice > sku.price ? goods.originalPrice : sku.price,
-        quantity: Math.min(sku.stock > 0 ? sku.stock : 99, addQty),
-        stock: sku.stock > 0 ? sku.stock : 99,
+        quantity: Math.min(available, addQty),
+        stock: available,
         selected: true,
         shopName: goods.shopName,
         isSelfOperated: goods.isSelfOperated
@@ -674,6 +680,7 @@ export class MallStore {
     }
 
     MallStore.commitCartItems(nextList);
+    return true;
   }
 
   static updateCartQuantity(cartKey: string, delta: number): void {
@@ -909,16 +916,62 @@ export class MallStore {
     return true;
   }
 
-  static getUsableCoupons(orderSubtotal: number): CouponItem[] {
+  /** 优惠券是否已过期。expireDate 形如 YYYY-MM-DD，到期当天仍可用。 */
+  static isCouponExpired(cp: CouponItem): boolean {
+    if (cp.expireDate.length < 10) {
+      return false;
+    }
+    return cp.expireDate < MallStore.getTodayDateString();
+  }
+
+  /**
+   * 计算优惠券的适用范围小计。
+   * 限定品类的券只累计该品类商品金额；「全部品类」或无明细时退化为整单小计。
+   */
+  static getCouponScopeSubtotal(cp: CouponItem, items: OrderGoodsSnapshot[]): number {
+    if (items.length === 0) {
+      return 0;
+    }
+    const isAllCategory: boolean = cp.categoryLimit.length === 0 || cp.categoryLimit === '全部品类';
+    let total: number = 0;
+    for (let i: number = 0; i < items.length; i++) {
+      const it: OrderGoodsSnapshot = items[i];
+      if (!isAllCategory) {
+        const goods: GoodsItem | undefined = MallStore.getGoodsById(it.goodsId);
+        if (goods === undefined || goods.category !== cp.categoryLimit) {
+          continue;
+        }
+      }
+      total += it.price * it.quantity;
+    }
+    return Math.round(total * 100) / 100;
+  }
+
+  /**
+   * 查询当前订单可用的优惠券。
+   * 已领取、未使用、未过期，且券的适用范围内金额达到门槛才会返回。
+   * 传入 items 时会按品类范围核算门槛，不传则退化为按整单小计判断。
+   */
+  static getUsableCoupons(orderSubtotal: number, items: OrderGoodsSnapshot[] = []): CouponItem[] {
     const claimed: string[] = AppStorage.get<string[]>(StorageKeys.CLAIMED_COUPON_IDS) ?? [];
     const used: string[] = AppStorage.get<string[]>(StorageKeys.USED_COUPON_IDS) ?? [];
     const usable: CouponItem[] = [];
 
     for (let i: number = 0; i < ALL_COUPONS.length; i++) {
       const cp: CouponItem = ALL_COUPONS[i];
-      if (claimed.indexOf(cp.id) >= 0 && used.indexOf(cp.id) < 0 && orderSubtotal >= cp.minSpend) {
-        usable.push(cp);
+      if (claimed.indexOf(cp.id) < 0 || used.indexOf(cp.id) >= 0) {
+        continue;
       }
+      if (MallStore.isCouponExpired(cp)) {
+        continue;
+      }
+      const scopeSubtotal: number = items.length > 0
+        ? MallStore.getCouponScopeSubtotal(cp, items)
+        : orderSubtotal;
+      if (scopeSubtotal <= 0 || scopeSubtotal < cp.minSpend) {
+        continue;
+      }
+      usable.push(cp);
     }
     usable.sort((a: CouponItem, b: CouponItem): number => b.discountAmount - a.discountAmount);
     return usable;
@@ -1082,6 +1135,50 @@ export class MallStore {
     MallStore.persistString(PrefKeys.ORDERS, JSON.stringify(orders));
   }
 
+  /**
+   * 校验某条待下单明细是否还有足够库存。
+   * 返回 true 表示可下单；false 表示库存不足或商品/SKU 已失效。
+   */
+  static checkSnapshotStock(snap: OrderGoodsSnapshot): boolean {
+    if (snap.quantity <= 0) {
+      return false;
+    }
+    const goods: GoodsItem | undefined = MallStore.getGoodsById(snap.goodsId);
+    if (goods === undefined) {
+      return false;
+    }
+    let skuStock: number = goods.stock;
+    for (let s: number = 0; s < goods.skus.length; s++) {
+      if (goods.skus[s].skuId === snap.skuId) {
+        skuStock = goods.skus[s].stock;
+        break;
+      }
+    }
+    return skuStock >= snap.quantity;
+  }
+
+  /** 下单成功后扣减对应 SKU 与商品总库存（内存态，重启后由种子数据重置）。 */
+  private static deductStock(snaps: OrderGoodsSnapshot[]): void {
+    for (let i: number = 0; i < snaps.length; i++) {
+      const snap: OrderGoodsSnapshot = snaps[i];
+      const goods: GoodsItem | undefined = MallStore.getGoodsById(snap.goodsId);
+      if (goods === undefined) {
+        continue;
+      }
+      for (let s: number = 0; s < goods.skus.length; s++) {
+        if (goods.skus[s].skuId === snap.skuId) {
+          goods.skus[s].stock = Math.max(0, goods.skus[s].stock - snap.quantity);
+          break;
+        }
+      }
+      goods.stock = Math.max(0, goods.stock - snap.quantity);
+    }
+  }
+
+  /**
+   * 创建订单。
+   * 返回 undefined 表示下单被拒绝（空单、库存不足、商品失效），调用方必须处理该分支。
+   */
   static createOrder(
     items: OrderGoodsSnapshot[],
     address: AddressItem,
@@ -1091,11 +1188,22 @@ export class MallStore {
     shippingFee: number,
     note: string,
     paidImmediately: boolean
-  ): OrderItem {
+  ): OrderItem | undefined {
+    // 空单拦截：没有任何明细时不允许生成 0 元订单
+    if (items.length === 0) {
+      Logger.warn(TAG, 'createOrder rejected: empty item list.');
+      return undefined;
+    }
+
     let subtotal: number = 0;
     const snapCopy: OrderGoodsSnapshot[] = [];
     for (let i: number = 0; i < items.length; i++) {
       const it: OrderGoodsSnapshot = items[i];
+      // 库存拦截：任一明细库存不足则整单拒绝，避免超卖
+      if (!MallStore.checkSnapshotStock(it)) {
+        Logger.warn(TAG, `createOrder rejected: insufficient stock for goods ${it.goodsId}/${it.skuId}.`);
+        return undefined;
+      }
       subtotal += it.price * it.quantity;
       snapCopy.push({
         goodsId: it.goodsId,
@@ -1108,7 +1216,45 @@ export class MallStore {
       });
     }
 
-    const finalTotal: number = Math.max(0, subtotal - discountAmount + shippingFee);
+    // 优惠券复核：必须是已领取、未使用、未过期、且适用范围内金额达标的券，否则本单按无券处理
+    let safeCouponId: string = couponId;
+    let safeDiscount: number = discountAmount;
+    if (safeCouponId.length > 0) {
+      let couponValid: boolean = false;
+      let matched: CouponItem | undefined = undefined;
+      const usableNow: CouponItem[] = MallStore.getUsableCoupons(subtotal, snapCopy);
+      for (let c: number = 0; c < usableNow.length; c++) {
+        if (usableNow[c].id === safeCouponId) {
+          couponValid = true;
+          matched = usableNow[c];
+          break;
+        }
+      }
+      if (couponValid && matched !== undefined) {
+        // 面额以券面为准，避免调用方传入虚高折扣
+        safeDiscount = Math.min(matched.discountAmount, MallStore.getCouponScopeSubtotal(matched, snapCopy));
+      }
+      if (!couponValid) {
+        Logger.warn(TAG, `createOrder: coupon ${safeCouponId} is no longer usable, ignored.`);
+        safeCouponId = '';
+        safeDiscount = 0;
+      }
+    }
+    if (safeCouponId.length === 0) {
+      safeDiscount = 0;
+    }
+    // 折扣不得超过商品小计，避免负价
+    safeDiscount = Math.max(0, Math.min(safeDiscount, subtotal));
+    const safeShipping: number = Math.max(0, shippingFee);
+
+    const finalTotal: number = Math.max(0, subtotal - safeDiscount + safeShipping);
+
+    // 余额支付必须校验余额，不足则整单拒绝，避免出现「已支付但没扣钱」的假订单
+    if (paidImmediately && paymentMethod === PaymentMethod.BALANCE &&
+      MallStore.getUserProfile().balance < finalTotal) {
+      Logger.warn(TAG, 'createOrder rejected: insufficient balance.');
+      return undefined;
+    }
     const nowTime: string = MallStore.getNowDateTimeString();
     MallStore.orderSeqCounter += 1;
     const orderId: string = `HM${Date.now()}${MallStore.orderSeqCounter}`;
@@ -1135,10 +1281,10 @@ export class MallStore {
       status: paidImmediately ? OrderStatus.PENDING_SHIP : OrderStatus.PENDING_PAY,
       items: snapCopy,
       subtotal: subtotal,
-      discountAmount: discountAmount,
-      shippingFee: shippingFee,
+      discountAmount: safeDiscount,
+      shippingFee: safeShipping,
       totalAmount: finalTotal,
-      couponId: couponId,
+      couponId: safeCouponId,
       address: MallStore.cloneAddress(address),
       paymentMethod: paymentMethod,
       note: note,
@@ -1148,14 +1294,17 @@ export class MallStore {
       refundReason: ''
     };
 
-    if (couponId.length > 0) {
-      MallStore.markCouponUsed(couponId);
+    // 扣减库存（放在所有校验通过之后、落库之前，避免校验失败时库存被误扣）
+    MallStore.deductStock(snapCopy);
+
+    if (safeCouponId.length > 0) {
+      MallStore.markCouponUsed(safeCouponId);
     }
 
     if (paidImmediately) {
       const profile: UserProfile = MallStore.getUserProfile();
       const nextProfile: UserProfile = MallStore.cloneUserProfile(profile);
-      if (paymentMethod === PaymentMethod.BALANCE && nextProfile.balance >= finalTotal) {
+      if (paymentMethod === PaymentMethod.BALANCE) {
         nextProfile.balance = Math.round((nextProfile.balance - finalTotal) * 100) / 100;
       }
       const earnedPoints: number = Math.max(10, Math.floor(finalTotal / 10));
@@ -1210,6 +1359,42 @@ export class MallStore {
     return true;
   }
 
+  /** 取消/关闭订单时把库存还回去，避免「取消一次少一批货」。 */
+  private static restoreStock(snaps: OrderGoodsSnapshot[]): void {
+    for (let i: number = 0; i < snaps.length; i++) {
+      const snap: OrderGoodsSnapshot = snaps[i];
+      const goods: GoodsItem | undefined = MallStore.getGoodsById(snap.goodsId);
+      if (goods === undefined) {
+        continue;
+      }
+      for (let s: number = 0; s < goods.skus.length; s++) {
+        if (goods.skus[s].skuId === snap.skuId) {
+          goods.skus[s].stock = goods.skus[s].stock + snap.quantity;
+          break;
+        }
+      }
+      goods.stock = goods.stock + snap.quantity;
+    }
+  }
+
+  /** 取消订单时把已核销的优惠券退回可用状态。 */
+  private static restoreCoupon(couponId: string): void {
+    if (couponId.length === 0) {
+      return;
+    }
+    const used: string[] = (AppStorage.get<string[]>(StorageKeys.USED_COUPON_IDS) ?? []).slice();
+    const next: string[] = [];
+    for (let i: number = 0; i < used.length; i++) {
+      if (used[i] !== couponId) {
+        next.push(used[i]);
+      }
+    }
+    if (next.length !== used.length) {
+      AppStorage.setOrCreate<string[]>(StorageKeys.USED_COUPON_IDS, next);
+      MallStore.persistString(PrefKeys.USED_COUPONS, JSON.stringify(next));
+    }
+  }
+
   static cancelOrder(orderId: string): void {
     const orders: OrderItem[] = MallStore.getOrders();
     for (let i: number = 0; i < orders.length; i++) {
@@ -1218,9 +1403,12 @@ export class MallStore {
         orders[i].logistics.unshift({
           time: MallStore.getNowDateTimeString(),
           statusTitle: '订单已取消',
-          description: '买家主动取消了该笔未支付订单',
+          description: '买家主动取消了该笔未支付订单，占用库存与优惠券已释放',
           location: '线上商城'
         });
+        // 未支付订单取消：库存回滚 + 优惠券退回
+        MallStore.restoreStock(orders[i].items);
+        MallStore.restoreCoupon(orders[i].couponId);
         break;
       }
     }
@@ -1269,6 +1457,13 @@ export class MallStore {
     const cleanReason: string = reason.trim().length > 0 ? reason.trim() : '协商一致申请退款';
     for (let i: number = 0; i < orders.length; i++) {
       if (orders[i].orderId === orderId) {
+        // 只有已付款且未终结的订单才能发起售后，避免对已取消/已完成订单重复申请
+        const status: OrderStatus = orders[i].status;
+        if (status !== OrderStatus.PENDING_SHIP && status !== OrderStatus.PENDING_RECEIVE &&
+          status !== OrderStatus.PENDING_REVIEW) {
+          Logger.warn(TAG, `applyRefund ignored: order ${orderId} status ${status} is not refundable.`);
+          break;
+        }
         orders[i].status = OrderStatus.AFTER_SALE;
         orders[i].refundReason = cleanReason;
         orders[i].logistics.unshift({
@@ -1287,14 +1482,24 @@ export class MallStore {
     const orders: OrderItem[] = MallStore.getOrders();
     const remaining: OrderItem[] = [];
     for (let i: number = 0; i < orders.length; i++) {
-      if (orders[i].orderId !== orderId) {
+      if (orders[i].orderId === orderId) {
+        // 只允许删除已终结的订单；未终结订单删除会丢失库存/优惠券回滚依据
+        const status: OrderStatus = orders[i].status;
+        const finished: boolean = status === OrderStatus.COMPLETED || status === OrderStatus.CANCELLED ||
+          status === OrderStatus.AFTER_SALE;
+        if (!finished) {
+          Logger.warn(TAG, `deleteOrder ignored: order ${orderId} status ${status} is still active.`);
+          remaining.push(orders[i]);
+        }
+      } else {
         remaining.push(orders[i]);
       }
     }
     MallStore.commitOrders(remaining);
   }
 
-  static reorderToCart(order: OrderItem): void {
+  static reorderToCart(order: OrderItem): number {
+    let addedCount: number = 0;
     for (let i: number = 0; i < order.items.length; i++) {
       const snap: OrderGoodsSnapshot = order.items[i];
       const goods: GoodsItem | undefined = MallStore.getGoodsById(snap.goodsId);
@@ -1310,10 +1515,13 @@ export class MallStore {
           targetSku = goods.skus[0];
         }
         if (targetSku !== undefined) {
-          MallStore.addToCart(goods, targetSku, snap.quantity);
+          if (MallStore.addToCart(goods, targetSku, snap.quantity)) {
+            addedCount += 1;
+          }
         }
       }
     }
+    return addedCount;
   }
 
   // ==================== Reviews ====================

@@ -174,8 +174,12 @@ struct SearchPage {
         stock: item.stock
       };
     }
-    MallStore.addToCart(item, targetSku, 1);
-    promptAction.showToast({ message: `已将 ${item.title} 加入购物车`, duration: 1500 });
+    const added: boolean = MallStore.addToCart(item, targetSku, 1);
+    if (added) {
+      promptAction.showToast({ message: `已将 ${item.title} 加入购物车`, duration: 1500 });
+    } else {
+      promptAction.showToast({ message: '该商品已售罄，暂时无法加入购物车', duration: 1600 });
+    }
   }
 
   @Builder

@@ -208,8 +208,12 @@ struct ActivityPage {
         stock: item.stock
       };
     }
-    MallStore.addToCart(item, sku, 1);
-    promptAction.showToast({ message: '已加入购物车', duration: 1500 });
+    const added: boolean = MallStore.addToCart(item, sku, 1);
+    if (added) {
+      promptAction.showToast({ message: '已加入购物车', duration: 1500 });
+    } else {
+      promptAction.showToast({ message: '该商品已售罄', duration: 1500 });
+    }
   }
 
   private handleDailyCheckIn(): void {

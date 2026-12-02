@@ -132,8 +132,12 @@ export struct CartComponent {
       price: goods.price,
       stock: goods.stock
     };
-    MallStore.addToCart(goods, firstSku, 1);
-    promptAction.showToast({ message: `已将「${goods.title.substring(0, 10)}...」加入购物车` });
+    const added: boolean = MallStore.addToCart(goods, firstSku, 1);
+    if (added) {
+      promptAction.showToast({ message: `已将「${goods.title.substring(0, 10)}...」加入购物车` });
+    } else {
+      promptAction.showToast({ message: '该商品已售罄，暂时无法加入购物车' });
+    }
   }
 
   private handleDecreaseQuantity(item: CartItem): void {

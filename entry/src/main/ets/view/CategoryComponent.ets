@@ -117,11 +117,15 @@ export struct CategoryComponent {
         stock: item.stock
       };
     }
-    MallStore.addToCart(item, targetSku, 1);
-    promptAction.showToast({
-      message: `已加入购物车：${item.title.slice(0, 14)}...`,
-      duration: 1400
-    });
+    const added: boolean = MallStore.addToCart(item, targetSku, 1);
+    if (added) {
+      promptAction.showToast({
+        message: `已加入购物车：${item.title.slice(0, 14)}...`,
+        duration: 1400
+      });
+    } else {
+      promptAction.showToast({ message: '该商品已售罄，暂时无法加入购物车', duration: 1600 });
+    }
   }
 
   @Builder

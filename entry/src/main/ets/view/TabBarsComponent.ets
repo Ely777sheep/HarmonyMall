@@ -363,9 +363,10 @@ export struct TabBarsComponent {
       .height(CommonConstants.FULL_PERCENT)
       .backgroundColor(CommonConstants.PAGE_BG_COLOR)
     }
-    .title('商城')
-    .titleMode(NavigationTitleMode.Mini)
-    .hideBackButton(true)
+    // 顶部标题由自绘的 buildTopHeaderStrip（城市 / 热搜 / 领券）承担，
+    // 关掉 Navigation 自带标题栏，避免「商城」标题与自绘头部叠成两层占屏
+    .hideTitleBar(true)
+    .hideToolBar(true)
     .width(CommonConstants.FULL_PERCENT)
     .height(CommonConstants.FULL_PERCENT)
     .backgroundColor(this.getTheme().headerBgColor)

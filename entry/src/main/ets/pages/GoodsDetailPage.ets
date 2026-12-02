@@ -217,12 +217,16 @@ struct GoodsDetailPage {
       stock: sku.stock
     };
     this.selectedQuantity = quantity;
-    MallStore.addToCart(this.goods, sku, quantity);
+    const added: boolean = MallStore.addToCart(this.goods, sku, quantity);
     this.showSkuSheet = false;
-    promptAction.showToast({
-      message: `已加入购物车（${sku.color} / ${sku.edition} ×${quantity}）`,
-      duration: 1800
-    });
+    if (added) {
+      promptAction.showToast({
+        message: `已加入购物车（${sku.color} / ${sku.edition} ×${quantity}）`,
+        duration: 1800
+      });
+    } else {
+      promptAction.showToast({ message: '该规格已售罄，暂时无法加入购物车', duration: 1600 });
+    }
   }
 
   private handleBuyNow(sku: SkuOption, quantity: number): void {

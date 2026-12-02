@@ -7,6 +7,7 @@ import {
   CheckoutRouteParams,
   CouponItem,
   OrderGoodsSnapshot,
+  OrderItem,
   OrderListRouteParams,
   PaymentMethod,
   ThemeId,
@@ -50,6 +51,8 @@ struct CheckoutPage {
   @State showPaymentDialog: boolean = false;
   @State showAbandonPayModal: boolean = false;
   @State showInsufficientBalanceModal: boolean = false;
+  /** 防重入锁：一次结算流程只允许提交一单，避免连点生成重复订单 */
+  @State isSubmitting: boolean = false;
 
   private buyNowSnapshotItem: CartItem | undefined = undefined;
 
@@ -127,7 +130,8 @@ struct CheckoutPage {
 
   private refreshUsableCoupons(): void {
     const subtotal: number = this.getSubtotal();
-    const list: CouponItem[] = MallStore.getUsableCoupons(subtotal);
+    // 传入明细，让「限定品类」的券按适用范围内的金额核算门槛
+    const list: CouponItem[] = MallStore.getUsableCoupons(subtotal, this.buildOrderSnapshots());
     this.usableCoupons = list;
 
     if (this.userClearedCoupon) {
@@ -201,8 +205,9 @@ struct CheckoutPage {
     if (cp === undefined) {
       return 0;
     }
-    const subtotal: number = this.getSubtotal();
-    return Math.min(subtotal, cp.discountAmount);
+    // 限定品类的券只能抵扣该品类内的金额，避免跨品类超额抵扣
+    const scopeSubtotal: number = MallStore.getCouponScopeSubtotal(cp, this.buildOrderSnapshots());
+    return Math.max(0, Math.min(scopeSubtotal, cp.discountAmount));
   }
 
   private getShippingFee(): number {
@@ -259,6 +264,10 @@ struct CheckoutPage {
   }
 
   private handleSubmitOrderTap(): void {
+    // 已在提交中则忽略连点
+    if (this.isSubmitting) {
+      return;
+    }
     if (this.checkoutItems.length === 0) {
       promptAction.showToast({ message: '没有可结算的商品' });
       return;
@@ -281,18 +290,25 @@ struct CheckoutPage {
   }
 
   private completeOrderCreation(paidImmediately: boolean): void {
+    // 防重入：支付回调可能因连点/动画重复触发，第二次直接忽略
+    if (this.isSubmitting) {
+      return;
+    }
+
     const addr: AddressItem | undefined = this.getCurrentAddress();
     if (addr === undefined) {
       promptAction.showToast({ message: '收货地址无效，请重新选择' });
       return;
     }
 
+    this.isSubmitting = true;
+
     const snapshots: OrderGoodsSnapshot[] = this.buildOrderSnapshots();
     const couponId: string = this.selectedCouponId;
     const discount: number = this.getDiscountAmount();
     const shippingFee: number = this.getShippingFee();
 
-    MallStore.createOrder(
+    const created: OrderItem | undefined = MallStore.createOrder(
       snapshots,
       addr,
       this.selectedPaymentMethod,
@@ -303,11 +319,16 @@ struct CheckoutPage {
       paidImmediately
     );
 
+    // 下单被拒绝（空单 / 库存不足 / 余额不足）：解锁并提示，不跳转
+    if (created === undefined) {
+      this.isSubmitting = false;
+      this.showPaymentDialog = false;
+      promptAction.showToast({ message: '下单失败：商品库存或账户余额不足，请返回重试' });
+      return;
+    }
+
     if (this.checkoutMode === 'cart') {
       MallStore.removeSelectedCartItems();
-    }
-    if (couponId.length > 0) {
-      MallStore.markCouponUsed(couponId);
     }
 
     if (paidImmediately) {
@@ -323,6 +344,7 @@ struct CheckoutPage {
       url: RouteUrls.ORDER_LIST,
       params: orderParams
     }).catch((err: BusinessError): void => {
+      this.isSubmitting = false;
       Logger.error(TAG, `Failed to replace route to OrderListPage: ${err.message}`);
     });
   }

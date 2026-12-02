@@ -30,6 +30,8 @@ struct ListIndex {
 
   private tabsController: TabsController = new TabsController();
   private bounceTimerId: number = -1;
+  /** true 表示本次 mainTabIndex 变化来自 Tabs 自身回调，无需再回灌 controller（防循环） */
+  private tabChangeFromUi: boolean = false;
 
   aboutToDisappear(): void {
     if (this.bounceTimerId !== -1) {
@@ -39,9 +41,12 @@ struct ListIndex {
   }
 
   onMainTabChanged(): void {
+    // 外部（AppStorage）改了下标时才驱动 Tabs；Tabs 自己回调引起的变更直接跳过
+    if (this.tabChangeFromUi) {
+      return;
+    }
     const safeIndex: number = Math.max(0, Math.min(3, this.mainTabIndex));
     this.tabsController.changeIndex(safeIndex);
-    this.triggerIconBounce();
   }
 
   private switchToTab(targetIndex: number): void {
@@ -177,12 +182,16 @@ struct ListIndex {
       })
       .onAnimationStart((index: number, targetIndex: number, _event: TabsAnimationEvent): void => {
         if (index !== targetIndex) {
+          this.tabChangeFromUi = true;
           this.mainTabIndex = targetIndex;
+          this.tabChangeFromUi = false;
         }
       })
       .onChange((index: number): void => {
         if (this.mainTabIndex !== index) {
+          this.tabChangeFromUi = true;
           this.mainTabIndex = index;
+          this.tabChangeFromUi = false;
         }
         this.triggerIconBounce();
       })

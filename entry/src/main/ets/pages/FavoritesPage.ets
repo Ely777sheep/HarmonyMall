@@ -55,8 +55,12 @@ struct FavoritesPage {
         stock: goods.stock > 0 ? goods.stock : 99
       };
     }
-    MallStore.addToCart(goods, targetSku, 1);
-    promptAction.showToast({ message: `已将「${goods.title}」加入购物车`, duration: 1800 });
+    const added: boolean = MallStore.addToCart(goods, targetSku, 1);
+    if (added) {
+      promptAction.showToast({ message: `已将「${goods.title}」加入购物车`, duration: 1800 });
+    } else {
+      promptAction.showToast({ message: '该商品已售罄，暂时无法加入购物车', duration: 1600 });
+    }
   }
 
   private removeFavorite(goods: GoodsItem): void {
