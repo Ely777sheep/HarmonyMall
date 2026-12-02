@@ -9,10 +9,8 @@ export class CommonConstants {
 
   // Layout Dimensions
   static readonly FULL_PERCENT: string = '100%';
-  static readonly HALF_PERCENT: string = '50%';
   static readonly PAGE_PADDING: number = 12;
   static readonly CARD_RADIUS: number = 12;
-  static readonly SMALL_RADIUS: number = 8;
   static readonly TAB_BAR_HEIGHT: number = 56;
   static readonly HEADER_HEIGHT: number = 52;
   static readonly BANNER_HEIGHT: number = 168;
@@ -21,8 +19,6 @@ export class CommonConstants {
   static readonly REFRESH_THRESHOLD: number = 64;
   static readonly REFRESH_MAX_OFFSET: number = 110;
   static readonly REFRESH_DURATION_MS: number = 700;
-  static readonly LOAD_MORE_PAGE_SIZE: number = 10;
-  static readonly BACK_TO_TOP_THRESHOLD: number = 420;
 
   // Commerce Business Rules
   static readonly FREE_SHIPPING_THRESHOLD: number = 99;

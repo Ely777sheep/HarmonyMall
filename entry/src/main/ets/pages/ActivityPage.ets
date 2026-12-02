@@ -180,8 +180,16 @@ struct ActivityPage {
     return '限时特惠';
   }
 
-  private getFlashProgress(index: number): number {
-    return 62 + ((index * 11) % 31);
+  /** 已抢百分比：按「已售 / (已售 + 剩余库存)」真实计算，并钳到 0~100。 */
+  private getFlashProgress(item: GoodsItem): number {
+    const sold: number = item.salesCount > 0 ? item.salesCount : 0;
+    const remain: number = item.stock > 0 ? item.stock : 0;
+    const total: number = sold + remain;
+    if (total <= 0) {
+      return 0;
+    }
+    const percent: number = Math.round((sold / total) * 100);
+    return Math.max(0, Math.min(100, percent));
   }
 
   private getRankBadgeColor(index: number): string {
@@ -483,13 +491,13 @@ struct ActivityPage {
         // Mode-Specific Mid-line indicator
         if (this.activityMode === ActivityMode.FLASH_SALE) {
           Row({ space: 8 }) {
-            Progress({ value: this.getFlashProgress(index), total: 100, type: ProgressType.Linear })
+            Progress({ value: this.getFlashProgress(item), total: 100, type: ProgressType.Linear })
               .width(86)
               .height(6)
               .color(this.getTheme().primaryColor)
               .backgroundColor(this.getTheme().primaryLightColor)
 
-            Text(`已抢 ${this.getFlashProgress(index)}%`)
+            Text(`已抢 ${this.getFlashProgress(item)}%`)
               .fontSize(10)
               .fontColor(this.getTheme().primaryColor)
           }

@@ -26,6 +26,10 @@ export struct PaymentAuthDialog {
   @State errorMessage: string = '';
   @State isAuthenticating: boolean = false;
   @State canUseSystemAuth: boolean = false;
+  @State failedAttempts: number = 0;
+  @State lockRemainSeconds: number = 0;
+
+  private lockTimerId: number = -1;
 
   private readonly pinDots: number[] = [0, 1, 2, 3, 4, 5];
   private readonly keypadRows: PinKeyItem[][] = [
@@ -55,7 +59,38 @@ export struct PaymentAuthDialog {
     this.pinInput = '';
     this.errorMessage = '';
     this.isAuthenticating = false;
+    this.failedAttempts = 0;
+    this.lockRemainSeconds = 0;
     this.canUseSystemAuth = this.biometricPayEnabled && UserAuthUtil.isAnySystemAuthAvailable();
+  }
+
+  aboutToDisappear(): void {
+    if (this.lockTimerId !== -1) {
+      clearInterval(this.lockTimerId);
+      this.lockTimerId = -1;
+    }
+  }
+
+  /** 连续输错 3 次后锁定 30 秒，避免无限次暴力尝试支付密码。 */
+  private startLockCountdown(): void {
+    this.lockRemainSeconds = 30;
+    if (this.lockTimerId !== -1) {
+      clearInterval(this.lockTimerId);
+    }
+    this.lockTimerId = setInterval((): void => {
+      if (this.lockRemainSeconds > 0) {
+        this.lockRemainSeconds -= 1;
+        if (this.lockRemainSeconds === 0) {
+          this.failedAttempts = 0;
+          this.errorMessage = '';
+        }
+      } else {
+        if (this.lockTimerId !== -1) {
+          clearInterval(this.lockTimerId);
+          this.lockTimerId = -1;
+        }
+      }
+    }, 1000);
   }
 
   private getTheme(): ThemePalette {
@@ -108,7 +143,7 @@ export struct PaymentAuthDialog {
   }
 
   private handleKeyTap(key: PinKeyItem): void {
-    if (this.isAuthenticating) {
+    if (this.isAuthenticating || this.lockRemainSeconds > 0) {
       return;
     }
     if (key.value === 'CLEAR') {
@@ -138,12 +173,20 @@ export struct PaymentAuthDialog {
     const expected: string = this.getExpectedPin();
     if (this.pinInput === expected) {
       this.errorMessage = '';
+      this.failedAttempts = 0;
       this.onSuccess();
-    } else {
-      this.errorMessage = '支付密码错误，请重试（默认密码 123456）';
-      this.pinInput = '';
-      promptAction.showToast({ message: '支付密码错误，请重新输入' });
+      return;
     }
+    this.failedAttempts += 1;
+    this.pinInput = '';
+    if (this.failedAttempts >= 3) {
+      this.errorMessage = `支付密码连续输错 ${this.failedAttempts} 次，已锁定 ${this.lockRemainSeconds > 0 ? this.lockRemainSeconds : 30} 秒`;
+      this.startLockCountdown();
+      promptAction.showToast({ message: '支付密码连续错误，已临时锁定 30 秒' });
+      return;
+    }
+    this.errorMessage = `支付密码错误，还可尝试 ${3 - this.failedAttempts} 次（默认密码 123456）`;
+    promptAction.showToast({ message: '支付密码错误，请重新输入' });
   }
 
   build() {
@@ -301,6 +344,8 @@ export struct PaymentAuthDialog {
                 .height(48)
                 .borderRadius(8)
                 .backgroundColor(keyItem.isEmpty || keyItem.isDelete ? '#EAECEF' : '#FFFFFF')
+                .opacity(this.lockRemainSeconds > 0 ? 0.4 : 1)
+                .enabled(this.lockRemainSeconds === 0)
                 .onClick((): void => {
                   this.handleKeyTap(keyItem);
                 })
