@@ -250,7 +250,7 @@ struct GoodsDetailPage {
       price: sku.price,
       originalPrice: this.goods.originalPrice > sku.price ? this.goods.originalPrice : sku.price,
       quantity: quantity,
-      stock: sku.stock > 0 ? sku.stock : 99,
+      stock: sku.stock,
       selected: true,
       shopName: this.goods.shopName,
       isSelfOperated: this.goods.isSelfOperated

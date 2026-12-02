@@ -424,7 +424,7 @@ export struct MineComponent {
 
       // 余额
       Column({ space: 4 }) {
-        Text(`¥${this.userProfile.balance.toFixed(0)}`)
+        Text(`¥${formatPrice(this.userProfile.balance)}`)
           .fontSize(18)
           .fontWeight(FontWeight.Bold)
           .fontColor(this.getTheme().priceColor)

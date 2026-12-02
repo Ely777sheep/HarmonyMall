@@ -69,6 +69,7 @@ struct SearchPage {
   @State hotRecommendations: GoodsItem[] = [];
 
   private resultListScroller: Scroller = new Scroller();
+  private queryDebounceTimer: number = -1;
 
   aboutToAppear(): void {
     this.hotRecommendations = MallStore.queryGoods('全部', '', SortType.SALES_DESC, false, 0, 0).slice(0, 6);
@@ -89,6 +90,13 @@ struct SearchPage {
         this.hasSearched = true;
         this.runQuery();
       }
+    }
+  }
+
+  aboutToDisappear(): void {
+    if (this.queryDebounceTimer !== -1) {
+      clearTimeout(this.queryDebounceTimer);
+      this.queryDebounceTimer = -1;
     }
   }
 
@@ -118,6 +126,17 @@ struct SearchPage {
     if (scrollToTop && this.results.length > 0) {
       this.resultListScroller.scrollEdge(Edge.Top);
     }
+  }
+
+  private scheduleQuery(): void {
+    if (this.queryDebounceTimer !== -1) {
+      clearTimeout(this.queryDebounceTimer);
+      this.queryDebounceTimer = -1;
+    }
+    this.queryDebounceTimer = setTimeout((): void => {
+      this.queryDebounceTimer = -1;
+      this.runQuery();
+    }, 220);
   }
 
   private executeSearch(): void {
@@ -361,10 +380,14 @@ struct SearchPage {
               this.keyword = val;
               if (this.hasSearched) {
                 if (val.trim().length === 0 && !this.hasExtraFilters()) {
+                  if (this.queryDebounceTimer !== -1) {
+                    clearTimeout(this.queryDebounceTimer);
+                    this.queryDebounceTimer = -1;
+                  }
                   this.hasSearched = false;
                   this.results = [];
                 } else {
-                  this.runQuery();
+                  this.scheduleQuery();
                 }
               }
             })

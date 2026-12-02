@@ -149,12 +149,18 @@ export struct CartComponent {
   }
 
   private handleIncreaseQuantity(item: CartItem): void {
-    const maxStock: number = item.stock > 0 ? item.stock : 99;
-    if (item.quantity >= maxStock) {
-      promptAction.showToast({ message: '已达到当前库存上限' });
+    if (item.stock <= 0) {
+      promptAction.showToast({ message: '该规格已售罄，无法继续加购' });
       return;
     }
-    MallStore.updateCartQuantity(item.cartKey, 1);
+    if (item.quantity >= item.stock) {
+      promptAction.showToast({ message: `已达到当前库存上限（${item.stock} 件）` });
+      return;
+    }
+    const ok: boolean = MallStore.updateCartQuantity(item.cartKey, 1);
+    if (!ok) {
+      promptAction.showToast({ message: '库存不足，无法继续加购' });
+    }
   }
 
   private handleDeleteSingleItem(cartKey: string): void {
@@ -426,7 +432,7 @@ export struct CartComponent {
                 .fontColor(this.getTheme().priceColor)
 
               if (item.originalPrice > item.price) {
-                Text(`¥${item.originalPrice.toFixed(0)}`)
+                Text(`¥${formatPrice(item.originalPrice)}`)
                   .fontSize(11)
                   .fontColor(CommonConstants.TEXT_MUTED)
                   .decoration({ type: TextDecorationType.LineThrough, color: CommonConstants.TEXT_MUTED })

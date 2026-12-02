@@ -683,22 +683,39 @@ export class MallStore {
     return true;
   }
 
-  static updateCartQuantity(cartKey: string, delta: number): void {
+  /**
+   * 修改购物车条目数量。
+   * 返回 false 表示操作被拒绝（库存不足 / 已售罄 / 条目不存在），调用方可据此提示用户。
+   */
+  static updateCartQuantity(cartKey: string, delta: number): boolean {
     const current: CartItem[] = MallStore.getCartItems();
     const nextList: CartItem[] = [];
+    let found: boolean = false;
+    let rejected: boolean = false;
     for (let i: number = 0; i < current.length; i++) {
       const item: CartItem = MallStore.cloneCartItem(current[i]);
       if (item.cartKey === cartKey) {
+        found = true;
         const nextQty: number = item.quantity + delta;
         if (nextQty <= 0) {
+          // 数量减到 0 视为移除该条目
           continue;
         }
-        const maxStock: number = item.stock > 0 ? item.stock : 99;
-        item.quantity = Math.min(maxStock, nextQty);
+        if (item.stock <= 0) {
+          // 已售罄的条目不允许再加量，避免把 0 库存当成无限库存
+          rejected = delta > 0;
+        } else {
+          item.quantity = Math.min(item.stock, nextQty);
+          rejected = item.quantity !== nextQty;
+        }
       }
       nextList.push(item);
     }
+    if (!found) {
+      return false;
+    }
     MallStore.commitCartItems(nextList);
+    return !rejected;
   }
 
   static toggleCartSelect(cartKey: string): void {

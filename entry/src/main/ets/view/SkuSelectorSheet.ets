@@ -1,6 +1,6 @@
 import { promptAction } from '@kit.ArkUI';
 import { GoodsItem, SkuOption, ThemeId, ThemePalette } from '../model/MallModels';
-import { CommonConstants, resolveMedia, StorageKeys } from '../common/CommonConstants';
+import { CommonConstants, formatPrice, resolveMedia, StorageKeys } from '../common/CommonConstants';
 import { ThemeManager } from '../common/ThemeManager';
 
 @Component
@@ -50,7 +50,7 @@ export struct SkuSelectorSheet {
       color: this.selectedColor.length > 0 ? this.selectedColor : '经典款',
       edition: this.selectedEdition.length > 0 ? this.selectedEdition : '官方标配',
       price: this.goods.price,
-      stock: this.goods.stock > 0 ? this.goods.stock : 99
+      stock: this.goods.stock
     };
     return fallback;
   }
@@ -137,13 +137,13 @@ export struct SkuSelectorSheet {
 
           Column({ space: 6 }) {
             Row({ space: 6 }) {
-              Text(`¥${this.getCurrentSku().price}`)
+              Text(`¥${formatPrice(this.getCurrentSku().price)}`)
                 .fontSize(22)
                 .fontWeight(FontWeight.Bold)
                 .fontColor(this.getTheme().priceColor)
 
               if (this.goods.originalPrice > this.getCurrentSku().price) {
-                Text(`¥${this.goods.originalPrice}`)
+                Text(`¥${formatPrice(this.goods.originalPrice)}`)
                   .fontSize(12)
                   .fontColor(CommonConstants.TEXT_MUTED)
                   .decoration({ type: TextDecorationType.LineThrough, color: CommonConstants.TEXT_MUTED })
@@ -346,7 +346,7 @@ export struct SkuSelectorSheet {
                 this.handleAddCart();
               })
           } else if (this.actionMode === 'buy') {
-            Text(`立即购买 ¥${this.getCurrentSku().price * this.quantity}`)
+        Text(`立即购买 ¥${formatPrice(this.getCurrentSku().price * this.quantity)}`)
               .fontSize(15)
               .fontWeight(FontWeight.Bold)
               .fontColor('#FFFFFF')

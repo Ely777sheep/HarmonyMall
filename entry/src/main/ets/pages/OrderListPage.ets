@@ -52,6 +52,10 @@ struct OrderListPage {
   @State refundingOrder: OrderItem | undefined = undefined;
   @State selectedRefundReason: string = '不想要了';
 
+  // 二次确认弹窗（删除订单 / 取消订单 / 确认收货）
+  @State confirmOrder: OrderItem | undefined = undefined;
+  @State confirmKind: string = '';
+
   private readonly tabs: OrderTabMeta[] = [
     { index: 0, title: '全部' },
     { index: 1, title: '待付款' },
@@ -226,8 +230,8 @@ struct OrderListPage {
   }
 
   private handleCancelOrder(order: OrderItem): void {
-    MallStore.cancelOrder(order.orderId);
-    promptAction.showToast({ message: '订单已取消' });
+    this.confirmOrder = order;
+    this.confirmKind = 'cancel';
   }
 
   private handleSimulateShip(order: OrderItem): void {
@@ -236,8 +240,48 @@ struct OrderListPage {
   }
 
   private handleConfirmReceipt(order: OrderItem): void {
-    MallStore.confirmReceipt(order.orderId);
-    promptAction.showToast({ message: '已确认收货，快去发表评价赢积分吧' });
+    this.confirmOrder = order;
+    this.confirmKind = 'receipt';
+  }
+
+  private getConfirmTitle(): string {
+    if (this.confirmKind === 'delete') {
+      return '确认删除订单？';
+    }
+    if (this.confirmKind === 'cancel') {
+      return '确认取消订单？';
+    }
+    return '确认已收到货？';
+  }
+
+  private getConfirmDesc(): string {
+    if (this.confirmKind === 'delete') {
+      return '删除后该订单记录将不可恢复，订单内的商品与物流信息也会一并移除。';
+    }
+    if (this.confirmKind === 'cancel') {
+      return '取消后订单将关闭，占用的库存与优惠券会立即释放，无法恢复。';
+    }
+    return '确认收货后订单将进入待评价状态，请确保已收到全部商品。';
+  }
+
+  private handleConfirmAction(): void {
+    const target: OrderItem | undefined = this.confirmOrder;
+    const kind: string = this.confirmKind;
+    this.confirmOrder = undefined;
+    this.confirmKind = '';
+    if (target === undefined) {
+      return;
+    }
+    if (kind === 'delete') {
+      MallStore.deleteOrder(target.orderId);
+      promptAction.showToast({ message: '订单记录已删除' });
+    } else if (kind === 'cancel') {
+      MallStore.cancelOrder(target.orderId);
+      promptAction.showToast({ message: '订单已取消' });
+    } else {
+      MallStore.confirmReceipt(target.orderId);
+      promptAction.showToast({ message: '已确认收货，快去发表评价赢积分吧' });
+    }
   }
 
   private handleReorder(order: OrderItem): void {
@@ -259,8 +303,8 @@ struct OrderListPage {
   }
 
   private handleDeleteOrder(order: OrderItem): void {
-    MallStore.deleteOrder(order.orderId);
-    promptAction.showToast({ message: '订单记录已删除' });
+    this.confirmOrder = order;
+    this.confirmKind = 'delete';
   }
 
   private openReviewModal(order: OrderItem): void {
@@ -959,6 +1003,65 @@ struct OrderListPage {
   }
 
   @Builder
+  buildConfirmModal() {
+    Stack({ alignContent: Alignment.Center }) {
+      Column()
+        .width(CommonConstants.FULL_PERCENT)
+        .height(CommonConstants.FULL_PERCENT)
+        .backgroundColor('#80000000')
+        .onClick((): void => {
+          this.confirmOrder = undefined;
+          this.confirmKind = '';
+        })
+
+      Column({ space: 14 }) {
+        Text(this.getConfirmTitle())
+          .fontSize(17)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(CommonConstants.TEXT_PRIMARY)
+
+        Text(this.getConfirmDesc())
+          .fontSize(13)
+          .fontColor(CommonConstants.TEXT_SECONDARY)
+          .lineHeight(20)
+          .textAlign(TextAlign.Center)
+
+        Row({ space: 10 }) {
+          Button('取消')
+            .layoutWeight(1)
+            .height(40)
+            .fontSize(14)
+            .fontColor(CommonConstants.TEXT_PRIMARY)
+            .backgroundColor(CommonConstants.PAGE_BG_COLOR)
+            .borderRadius(20)
+            .onClick((): void => {
+              this.confirmOrder = undefined;
+              this.confirmKind = '';
+            })
+
+          Button('确认')
+            .layoutWeight(1)
+            .height(40)
+            .fontSize(14)
+            .fontColor('#FFFFFF')
+            .backgroundColor(this.confirmKind === 'receipt' ? this.getTheme().primaryColor : CommonConstants.DANGER_COLOR)
+            .borderRadius(20)
+            .onClick((): void => {
+              this.handleConfirmAction();
+            })
+        }
+        .width(CommonConstants.FULL_PERCENT)
+      }
+      .width('84%')
+      .padding(20)
+      .backgroundColor(CommonConstants.CARD_BG_COLOR)
+      .borderRadius(16)
+    }
+    .width(CommonConstants.FULL_PERCENT)
+    .height(CommonConstants.FULL_PERCENT)
+  }
+
+  @Builder
   buildRefundModal() {
     Stack({ alignContent: Alignment.Bottom }) {
       Column()
@@ -1130,6 +1233,10 @@ struct OrderListPage {
 
       if (this.refundingOrder !== undefined) {
         this.buildRefundModal()
+      }
+
+      if (this.confirmOrder !== undefined) {
+        this.buildConfirmModal()
       }
 
       if (this.showPaymentDialog && this.payingOrder !== undefined) {

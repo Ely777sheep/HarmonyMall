@@ -52,7 +52,7 @@ struct FavoritesPage {
         color: '默认颜色',
         edition: '标准版',
         price: goods.price,
-        stock: goods.stock > 0 ? goods.stock : 99
+        stock: goods.stock
       };
     }
     const added: boolean = MallStore.addToCart(goods, targetSku, 1);
