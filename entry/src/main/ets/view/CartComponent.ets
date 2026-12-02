@@ -552,7 +552,7 @@ export struct CartComponent {
                     .fontWeight(FontWeight.Bold)
                     .fontColor(this.getTheme().priceColor)
                     .margin({ top: 3 })
-                  Text(`${goods.price}`)
+                  Text(`${formatPrice(goods.price)}`)
                     .fontSize(16)
                     .fontWeight(FontWeight.Bold)
                     .fontColor(this.getTheme().priceColor)

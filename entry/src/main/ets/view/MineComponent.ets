@@ -544,7 +544,7 @@ export struct MineComponent {
           .onClick((): void => {
             this.openOrderList(shortcut.tabIndex);
           })
-        }, (shortcut: OrderShortcutItem): string => shortcut.label)
+        }, (shortcut: OrderShortcutItem): string => `${shortcut.label}_${this.countOrdersByStatus(shortcut.status)}`)
       }
       .width(CommonConstants.FULL_PERCENT)
     }

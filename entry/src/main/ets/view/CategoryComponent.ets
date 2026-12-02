@@ -418,7 +418,7 @@ export struct CategoryComponent {
                         .fontSize(11)
                         .fontWeight(FontWeight.Bold)
                         .fontColor(this.getTheme().priceColor)
-                      Text(`${item.price}`)
+                      Text(`${formatPrice(item.price)}`)
                         .fontSize(15)
                         .fontWeight(FontWeight.Bold)
                         .fontColor(this.getTheme().priceColor)

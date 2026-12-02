@@ -1,4 +1,5 @@
 import { promptAction, router } from '@kit.ArkUI';
+import { BusinessError } from '@kit.BasicServicesKit';
 import {
   ActivityMode,
   ActivityRouteParams,
@@ -12,6 +13,9 @@ import {
 import { CommonConstants, formatPrice, resolveMedia, RouteUrls, StorageKeys } from '../common/CommonConstants';
 import { ThemeManager } from '../common/ThemeManager';
 import { MallStore } from '../viewmodel/MallStore';
+import { Logger } from '../utils/Logger';
+
+const TAG: string = 'ActivityPage';
 
 @Entry
 @Component
@@ -192,7 +196,9 @@ struct ActivityPage {
 
   private openGoodsDetail(goodsId: string): void {
     const routeParams: GoodsDetailRouteParams = { goodsId: goodsId };
-    router.pushUrl({ url: RouteUrls.GOODS_DETAIL, params: routeParams });
+    router.pushUrl({ url: RouteUrls.GOODS_DETAIL, params: routeParams }).catch((err: BusinessError): void => {
+      Logger.error(TAG, `Failed to open goods detail: ${err.message}`);
+    });
   }
 
   private quickAddCart(item: GoodsItem): void {
@@ -767,7 +773,9 @@ struct ActivityPage {
           .height(36)
           .borderRadius(18)
           .onClick((): void => {
-            router.pushUrl({ url: RouteUrls.SEARCH });
+            router.pushUrl({ url: RouteUrls.SEARCH }).catch((err: BusinessError): void => {
+              Logger.error(TAG, `Failed to open search: ${err.message}`);
+            });
           })
         }
         .width(CommonConstants.FULL_PERCENT)

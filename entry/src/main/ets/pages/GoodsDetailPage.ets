@@ -1,4 +1,5 @@
 import { promptAction, router } from '@kit.ArkUI';
+import { BusinessError } from '@kit.BasicServicesKit';
 import {
   CartItem,
   CheckoutRouteParams,
@@ -16,6 +17,9 @@ import { ThemeManager } from '../common/ThemeManager';
 import { MallStore } from '../viewmodel/MallStore';
 import { SkuSelectorSheet } from '../view/SkuSelectorSheet';
 import { ServiceChatSheet } from '../view/ServiceChatSheet';
+import { Logger } from '../utils/Logger';
+
+const TAG: string = 'GoodsDetailPage';
 
 interface ReviewFilterOption {
   key: string;
@@ -260,7 +264,9 @@ struct GoodsDetailPage {
       mode: 'buy_now',
       buyNowItem: buyNowItem
     };
-    router.pushUrl({ url: RouteUrls.CHECKOUT, params: routeParams });
+    router.pushUrl({ url: RouteUrls.CHECKOUT, params: routeParams }).catch((err: BusinessError): void => {
+      Logger.error(TAG, `Failed to open checkout: ${err.message}`);
+    });
   }
 
   private toggleDraftTag(tag: string): void {
@@ -1207,7 +1213,9 @@ struct GoodsDetailPage {
           }
           .width(48)
           .onClick((): void => {
-            router.pushUrl({ url: RouteUrls.CART });
+            router.pushUrl({ url: RouteUrls.CART }).catch((err: BusinessError): void => {
+              Logger.error(TAG, `Failed to open cart: ${err.message}`);
+            });
           })
 
           // 加入购物车
@@ -1278,7 +1286,9 @@ struct GoodsDetailPage {
               .fillColor('#FFFFFF')
           }
           .onClick((): void => {
-            router.pushUrl({ url: RouteUrls.SEARCH });
+            router.pushUrl({ url: RouteUrls.SEARCH }).catch((err: BusinessError): void => {
+              Logger.error(TAG, `Failed to open search: ${err.message}`);
+            });
           })
 
           Stack({ alignContent: Alignment.TopEnd }) {
@@ -1304,7 +1314,9 @@ struct GoodsDetailPage {
             }
           }
           .onClick((): void => {
-            router.pushUrl({ url: RouteUrls.CART });
+            router.pushUrl({ url: RouteUrls.CART }).catch((err: BusinessError): void => {
+              Logger.error(TAG, `Failed to open cart: ${err.message}`);
+            });
           })
         }
       }
