@@ -105,6 +105,8 @@ struct CheckoutPage {
     if (this.checkoutMode === 'buy_now' && this.buyNowSnapshotItem !== undefined) {
       this.checkoutItems = [this.buyNowSnapshotItem];
     } else {
+      // 结算前对齐库存快照，避免展示的件数/金额与真实库存脱节
+      MallStore.syncCartStock();
       this.checkoutItems = MallStore.getSelectedCartItems();
     }
 

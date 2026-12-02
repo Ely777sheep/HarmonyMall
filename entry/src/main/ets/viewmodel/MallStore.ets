@@ -629,6 +629,76 @@ export class MallStore {
     return items.slice();
   }
 
+  /**
+   * 用最新商品数据回填购物车里的库存与价格快照。
+   *
+   * 加购时写入的 stock / price 是下单那一刻的快照，商品售罄或被调价之后，
+   * 购物车仍会显示「可结算」，直到 createOrder 才被拒绝。这里在进入购物车 /
+   * 结算页时做一次对齐：库存归零的条目自动取消勾选，数量超出库存的自动收敛。
+   *
+   * 返回 true 表示快照发生了变化（已写回 AppStorage 与本地存储）。
+   */
+  static syncCartStock(): boolean {
+    const current: CartItem[] = MallStore.getCartItems();
+    if (current.length === 0) {
+      return false;
+    }
+    let changed: boolean = false;
+    const nextList: CartItem[] = [];
+    for (let i: number = 0; i < current.length; i++) {
+      const item: CartItem = MallStore.cloneCartItem(current[i]);
+      const goods: GoodsItem | undefined = MallStore.getGoodsById(item.goodsId);
+      if (goods === undefined) {
+        if (item.stock !== 0) {
+          item.stock = 0;
+          changed = true;
+        }
+        if (item.selected) {
+          item.selected = false;
+          changed = true;
+        }
+        nextList.push(item);
+        continue;
+      }
+
+      let latestStock: number = goods.stock;
+      let latestPrice: number = item.price;
+      for (let s: number = 0; s < goods.skus.length; s++) {
+        if (goods.skus[s].skuId === item.skuId) {
+          latestStock = goods.skus[s].stock;
+          latestPrice = goods.skus[s].price;
+          break;
+        }
+      }
+      if (latestStock < 0) {
+        latestStock = 0;
+      }
+      if (item.stock !== latestStock) {
+        item.stock = latestStock;
+        changed = true;
+      }
+      if (item.price !== latestPrice) {
+        item.price = latestPrice;
+        changed = true;
+      }
+      if (latestStock > 0 && item.quantity > latestStock) {
+        item.quantity = latestStock;
+        changed = true;
+      }
+      if (latestStock <= 0 && item.selected) {
+        item.selected = false;
+        changed = true;
+      }
+      nextList.push(item);
+    }
+
+    if (changed) {
+      MallStore.commitCartItems(nextList);
+      Logger.info(TAG, 'syncCartStock: cart snapshot refreshed.');
+    }
+    return changed;
+  }
+
   private static commitCartItems(nextList: CartItem[]): void {
     AppStorage.setOrCreate<CartItem[]>(StorageKeys.CART_ITEMS, nextList);
     AppStorage.setOrCreate<number>(StorageKeys.CART_TOTAL_COUNT, MallStore.computeCartTotalCount(nextList));

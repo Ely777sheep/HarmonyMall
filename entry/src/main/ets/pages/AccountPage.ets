@@ -49,6 +49,7 @@ struct AccountPage {
   @State showAccountPicker: boolean = false;
   @State registeredAccounts: StoredAccountRecord[] = [];
   @State showDeleteConfirm: boolean = false;
+  @State showLogoutConfirm: boolean = false;
 
   aboutToAppear(): void {
     const params: AccountRouteParams | undefined = router.getParams() as AccountRouteParams | undefined;
@@ -500,7 +501,7 @@ struct AccountPage {
             .border({ width: 1, color: CommonConstants.DIVIDER_COLOR })
             .borderRadius(21)
             .onClick((): void => {
-              this.handleLogout();
+              this.showLogoutConfirm = true;
             })
 
           Button('删除账号')
@@ -1135,6 +1136,64 @@ struct AccountPage {
     .height(CommonConstants.FULL_PERCENT)
   }
 
+  @Builder
+  buildLogoutConfirmModal() {
+    Stack({ alignContent: Alignment.Center }) {
+      Column()
+        .width(CommonConstants.FULL_PERCENT)
+        .height(CommonConstants.FULL_PERCENT)
+        .backgroundColor('#80000000')
+        .onClick((): void => {
+          this.showLogoutConfirm = false;
+        })
+
+      Column({ space: 14 }) {
+        Text('确认退出登录？')
+          .fontSize(17)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(CommonConstants.TEXT_PRIMARY)
+
+        Text(`退出后将以游客身份浏览，购物车与订单数据仍保留在本机，重新登录「${this.userProfile.nickname}」即可恢复。`)
+          .fontSize(13)
+          .fontColor(CommonConstants.TEXT_SECONDARY)
+          .lineHeight(20)
+          .textAlign(TextAlign.Center)
+
+        Row({ space: 10 }) {
+          Button('取消')
+            .layoutWeight(1)
+            .height(40)
+            .fontSize(14)
+            .fontColor(CommonConstants.TEXT_PRIMARY)
+            .backgroundColor(CommonConstants.PAGE_BG_COLOR)
+            .borderRadius(20)
+            .onClick((): void => {
+              this.showLogoutConfirm = false;
+            })
+
+          Button('确认退出')
+            .layoutWeight(1)
+            .height(40)
+            .fontSize(14)
+            .fontColor('#FFFFFF')
+            .backgroundColor(this.getTheme().primaryColor)
+            .borderRadius(20)
+            .onClick((): void => {
+              this.showLogoutConfirm = false;
+              this.handleLogout();
+            })
+        }
+        .width(CommonConstants.FULL_PERCENT)
+      }
+      .width('84%')
+      .padding(20)
+      .backgroundColor(CommonConstants.CARD_BG_COLOR)
+      .borderRadius(16)
+    }
+    .width(CommonConstants.FULL_PERCENT)
+    .height(CommonConstants.FULL_PERCENT)
+  }
+
   build() {
     Stack({ alignContent: Alignment.TopStart }) {
       Column() {
@@ -1170,6 +1229,10 @@ struct AccountPage {
 
       if (this.showDeleteConfirm) {
         this.buildDeleteConfirmModal()
+      }
+
+      if (this.showLogoutConfirm) {
+        this.buildLogoutConfirmModal()
       }
     }
     .width(CommonConstants.FULL_PERCENT)

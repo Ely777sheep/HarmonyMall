@@ -31,6 +31,8 @@ export struct CartComponent {
   @State recommendGoods: GoodsItem[] = [];
 
   aboutToAppear(): void {
+    // 进入购物车时用最新商品数据对齐库存/价格快照，售罄条目自动取消勾选
+    MallStore.syncCartStock();
     const allGoods: GoodsItem[] = MallStore.getAllGoods();
     const picks: GoodsItem[] = [];
     for (let i: number = 0; i < allGoods.length && picks.length < 8; i++) {
@@ -417,6 +419,16 @@ export struct CartComponent {
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
 
+          if (item.stock <= 0) {
+            Text('该规格已售罄')
+              .fontSize(11)
+              .fontColor(CommonConstants.DANGER_COLOR)
+              .backgroundColor('#FFF1F0')
+              .borderRadius(6)
+              .padding({ left: 8, right: 8, top: 3, bottom: 3 })
+              .margin({ top: 6 })
+          }
+
           Blank()
 
           Row() {
@@ -788,7 +800,7 @@ export struct CartComponent {
                 }
               }
             })
-          }, (item: CartItem): string => `${item.cartKey}_${item.quantity}_${item.selected}`)
+          }, (item: CartItem): string => `${item.cartKey}_${item.quantity}_${item.selected}_${item.stock}`)
 
           ListItem() {
             Text('左滑商品卡片可快速删除')
