@@ -172,6 +172,40 @@ export function formatPrice(value: number): string {
   return value.toFixed(2);
 }
 
+/**
+ * 校验手机号：中国大陆 11 位手机号，或 7~20 位的固话/座机（允许 - 与空格）。
+ * 收货地址里既可能填手机也可能填座机，所以这里不做成「必须 1 开头 11 位」。
+ */
+export function isValidPhone(raw: string): boolean {
+  const phone: string = raw.trim();
+  if (phone.length === 0) {
+    return false;
+  }
+  if (/^1[3-9]\d{9}$/.test(phone)) {
+    return true;
+  }
+  return /^[0-9][0-9\-\s]{5,18}[0-9]$/.test(phone);
+}
+
+/**
+ * 距离今天 24:00 还有多少秒。
+ * 秒杀场次按「每日一场、当日 24 点结束」计算，倒计时不再是从 7200 硬编码开始的自循环。
+ */
+export function getSecondsToDayEnd(): number {
+  const now: Date = new Date();
+  const endOfDay: Date = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
+  const diff: number = Math.floor((endOfDay.getTime() - now.getTime()) / 1000);
+  return diff > 0 ? diff : 0;
+}
+
+/**
+ * 两位数补零。
+ */
+export function padTwo(value: number): string {
+  const safe: number = Number.isFinite(value) && value > 0 ? Math.floor(value) : 0;
+  return safe < 10 ? `0${safe}` : `${safe}`;
+}
+
 export function resolveMedia(name: string): Resource {
   switch (name) {
     // App & Banner & State Illustrations (Section 4.1)

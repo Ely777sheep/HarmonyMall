@@ -6,6 +6,7 @@ import {
   CouponItem,
   GoodsDetailRouteParams,
   GoodsItem,
+  OrderGoodsSnapshot,
   SkuOption,
   ThemeId,
   ThemePalette
@@ -118,18 +119,51 @@ export struct CartComponent {
     return selectableCount > 0;
   }
 
+  /** 把当前勾选的购物车行转成订单快照，供券的品类范围核算使用。 */
+  private getSelectedSnapshots(): OrderGoodsSnapshot[] {
+    const list: OrderGoodsSnapshot[] = [];
+    for (let i: number = 0; i < this.cartItems.length; i++) {
+      const item: CartItem = this.cartItems[i];
+      if (!item.selected || item.stock <= 0) {
+        continue;
+      }
+      list.push({
+        goodsId: item.goodsId,
+        skuId: item.skuId,
+        title: item.title,
+        imageName: item.imageName,
+        skuLabel: item.skuLabel,
+        price: item.price,
+        quantity: item.quantity
+      });
+    }
+    return list;
+  }
+
   private getEstimatedBestCoupon(subtotal: number): CouponItem | undefined {
-    // Reference storage props so ArkUI tracks coupon changes
-    const claimedCount: number = this.claimedCouponIds.length;
-    const usedCount: number = this.usedCouponIds.length;
-    if (subtotal <= 0 || claimedCount === 0 || usedCount < 0) {
+    // 读一下两个券状态，让 ArkUI 在领券/用券后重新求值
+    if (this.claimedCouponIds.length === 0 || this.usedCouponIds.length < 0) {
       return undefined;
     }
-    const usable: CouponItem[] = MallStore.getUsableCoupons(subtotal);
+    if (subtotal <= 0) {
+      return undefined;
+    }
+    // 传入勾选明细，让「限定品类」的券也按适用范围核算门槛，与结算页口径保持一致
+    const usable: CouponItem[] = MallStore.getUsableCoupons(subtotal, this.getSelectedSnapshots());
     if (usable.length > 0) {
       return usable[0];
     }
     return undefined;
+  }
+
+  /** 券后预计可减金额（限定品类券按适用范围封顶），与结算页计算方式一致。 */
+  private getEstimatedDiscount(): number {
+    const cp: CouponItem | undefined = this.getEstimatedBestCoupon(this.getSelectedSubtotal());
+    if (cp === undefined) {
+      return 0;
+    }
+    const scopeSubtotal: number = MallStore.getCouponScopeSubtotal(cp, this.getSelectedSnapshots());
+    return Math.max(0, Math.min(scopeSubtotal, cp.discountAmount));
   }
 
   private openGoodsDetail(goodsId: string): void {
@@ -767,7 +801,7 @@ export struct CartComponent {
             .alignItems(VerticalAlign.Bottom)
 
             if (this.getEstimatedBestCoupon(this.getSelectedSubtotal()) !== undefined) {
-              Text(`券后预计减 ¥${formatPrice(this.getEstimatedBestCoupon(this.getSelectedSubtotal())?.discountAmount ?? 0)}`)
+              Text(`券后预计减 ¥${formatPrice(this.getEstimatedDiscount())}`)
                 .fontSize(10)
                 .fontColor(this.getTheme().primaryColor)
                 .margin({ top: 2 })

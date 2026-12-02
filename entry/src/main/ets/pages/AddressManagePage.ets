@@ -5,7 +5,7 @@ import {
   ThemeId,
   ThemePalette
 } from '../model/MallModels';
-import { CommonConstants, StorageKeys, resolveMedia } from '../common/CommonConstants';
+import { CommonConstants, StorageKeys, resolveMedia, isValidPhone } from '../common/CommonConstants';
 import { ThemeManager } from '../common/ThemeManager';
 import { MallStore } from '../viewmodel/MallStore';
 
@@ -135,7 +135,7 @@ struct AddressManagePage {
       promptAction.showToast({ message: '请输入收货人姓名' });
       return;
     }
-    if (cleanPhone.length < 7) {
+    if (!isValidPhone(cleanPhone)) {
       promptAction.showToast({ message: '请输入有效的联系电话' });
       return;
     }

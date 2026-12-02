@@ -15,7 +15,7 @@ import {
   ThemeId,
   ThemePalette
 } from '../model/MallModels';
-import { CommonConstants, formatPrice, resolveMedia, RouteUrls, StorageKeys } from '../common/CommonConstants';
+import { CommonConstants, formatPrice, getSecondsToDayEnd, padTwo, resolveMedia, RouteUrls, StorageKeys } from '../common/CommonConstants';
 import { ThemeManager } from '../common/ThemeManager';
 import { PROMO_BANNERS, QUICK_ACTIONS } from '../viewmodel/InitialData';
 import { ListDataSource } from '../viewmodel/ListDataSource';
@@ -93,29 +93,27 @@ export struct GoodsListComponent {
     if (this.countdownTimerId !== -1) {
       clearInterval(this.countdownTimerId);
     }
+    // 秒杀场次每日 24:00 结束，进入列表时先对齐真实剩余时间，而不是从硬编码值自循环
+    this.flashSaleSecondsLeft = getSecondsToDayEnd();
     this.countdownTimerId = setInterval((): void => {
       if (this.flashSaleSecondsLeft > 0) {
         this.flashSaleSecondsLeft -= 1;
       } else {
-        this.flashSaleSecondsLeft = 7200;
+        this.flashSaleSecondsLeft = getSecondsToDayEnd();
       }
     }, 1000);
   }
 
-  private padTwo(num: number): string {
-    return num < 10 ? `0${num}` : `${num}`;
-  }
-
   private getFlashHours(): string {
-    return this.padTwo(Math.floor(this.flashSaleSecondsLeft / 3600));
+    return padTwo(Math.floor(this.flashSaleSecondsLeft / 3600));
   }
 
   private getFlashMinutes(): string {
-    return this.padTwo(Math.floor((this.flashSaleSecondsLeft % 3600) / 60));
+    return padTwo(Math.floor((this.flashSaleSecondsLeft % 3600) / 60));
   }
 
   private getFlashSeconds(): string {
-    return this.padTwo(this.flashSaleSecondsLeft % 60);
+    return padTwo(this.flashSaleSecondsLeft % 60);
   }
 
   private loadInitialData(): void {

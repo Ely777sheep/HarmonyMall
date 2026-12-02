@@ -10,7 +10,7 @@ import {
   ThemePalette,
   UserProfile
 } from '../model/MallModels';
-import { CommonConstants, formatPrice, resolveMedia, RouteUrls, StorageKeys } from '../common/CommonConstants';
+import { CommonConstants, formatPrice, getSecondsToDayEnd, padTwo, resolveMedia, RouteUrls, StorageKeys } from '../common/CommonConstants';
 import { ThemeManager } from '../common/ThemeManager';
 import { MallStore } from '../viewmodel/MallStore';
 import { Logger } from '../utils/Logger';
@@ -58,11 +58,14 @@ struct ActivityPage {
 
   private startCountdownTimer(): void {
     this.stopCountdownTimer();
+    // 秒杀场次按「每日 24:00 结束」计算，进入页面时先对齐真实剩余时间
+    this.remainSeconds = getSecondsToDayEnd();
     this.timerId = setInterval((): void => {
       if (this.remainSeconds > 0) {
         this.remainSeconds -= 1;
       } else {
-        this.remainSeconds = 7200;
+        // 跨过 0 点即进入新一天的场次，重新按当日剩余时间计
+        this.remainSeconds = getSecondsToDayEnd();
       }
     }, 1000);
   }
@@ -147,7 +150,7 @@ struct ActivityPage {
   }
 
   private pad2(n: number): string {
-    return n < 10 ? `0${n}` : `${n}`;
+    return padTwo(n);
   }
 
   private getCountdownHours(): string {
