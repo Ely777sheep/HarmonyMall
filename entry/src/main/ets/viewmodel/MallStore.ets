@@ -24,6 +24,7 @@ import { ThemeManager } from '../common/ThemeManager';
 import { PreferencesUtil } from '../utils/PreferencesUtil';
 import { WindowPrivacyUtil } from '../utils/WindowPrivacyUtil';
 import { Logger } from '../utils/Logger';
+import { AccountUtil } from '../utils/AccountUtil';
 import {
   ALL_COUPONS,
   createDefaultUserProfile,
@@ -1733,6 +1734,19 @@ export class MallStore {
     const copy: UserProfile = MallStore.cloneUserProfile(profile);
     AppStorage.setOrCreate<UserProfile>(StorageKeys.USER_PROFILE, copy);
     MallStore.persistString(PrefKeys.USER_PROFILE, JSON.stringify(copy));
+    // 登录态下的积分/余额/连签要回写到账号列表，否则退出再登录会被旧快照覆盖
+    if (copy.isLoggedIn && copy.username.length > 0) {
+      AccountUtil.syncAccountStats(
+        copy.username,
+        copy.nickname,
+        copy.points,
+        copy.balance,
+        copy.checkInStreak,
+        copy.lastCheckInDate
+      ).catch((err: BusinessError): void => {
+        Logger.warn(TAG, `Failed to sync account stats: ${err.message}`);
+      });
+    }
   }
 
   static performDailyCheckIn(): boolean {

@@ -265,6 +265,9 @@ export interface StoredAccountRecord {
   vipLevel: string;
   points: number;
   balance: number;
+  // 账号级签到状态：不随会话丢失，否则退出再登录会重置连签天数
+  checkInStreak: number;
+  lastCheckInDate: string;
 }
 
 export interface FootprintItem {

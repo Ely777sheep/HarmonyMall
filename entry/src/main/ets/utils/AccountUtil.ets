@@ -7,6 +7,23 @@ import { Logger } from './Logger';
 
 const TAG: string = 'AccountUtil';
 
+/**
+ * 早期版本落盘的账号记录没有签到字段，读取时统一补齐默认值，避免出现 undefined。
+ */
+interface LegacyAccountRecord {
+  username: string;
+  password: string;
+  nickname: string;
+  email: string;
+  phone: string;
+  signature: string;
+  vipLevel: string;
+  points: number;
+  balance: number;
+  checkInStreak?: number;
+  lastCheckInDate?: string;
+}
+
 export class AccountUtil {
   private static appContext: common.Context | undefined = undefined;
   private static accountManager: appAccount.AppAccountManager | undefined = undefined;
@@ -33,9 +50,120 @@ export class AccountUtil {
       signature: '品质生活，鸿蒙智选',
       vipLevel: '黑金会员',
       points: 1680,
-      balance: 8888.00
+      balance: 8888.00,
+      checkInStreak: 3,
+      lastCheckInDate: ''
     };
     return [demoAccount];
+  }
+
+  /**
+   * 把账号级签到状态回写到账号列表，避免退出登录后连签天数丢失。
+   */
+  static async syncCheckInState(
+    username: string,
+    checkInStreak: number,
+    lastCheckInDate: string
+  ): Promise<void> {
+    const cleanName: string = username.trim();
+    if (cleanName.length === 0) {
+      return;
+    }
+    const accounts: StoredAccountRecord[] = await AccountUtil.loadAccounts();
+    const updated: StoredAccountRecord[] = [];
+    let found: boolean = false;
+    for (let i: number = 0; i < accounts.length; i++) {
+      const rec: StoredAccountRecord = accounts[i];
+      if (rec.username === cleanName) {
+        found = true;
+        const nextRec: StoredAccountRecord = {
+          username: rec.username,
+          password: rec.password,
+          nickname: rec.nickname,
+          email: rec.email,
+          phone: rec.phone,
+          signature: rec.signature,
+          vipLevel: rec.vipLevel,
+          points: rec.points,
+          balance: rec.balance,
+          checkInStreak: checkInStreak,
+          lastCheckInDate: lastCheckInDate
+        };
+        updated.push(nextRec);
+      } else {
+        updated.push(rec);
+      }
+    }
+    if (found) {
+      await AccountUtil.saveAccounts(updated);
+    }
+  }
+
+  /**
+   * 把积分/余额等会变动的资产回写到账号列表。
+   * 不回写的话，退出登录再登录会把攒下的积分和充值余额一起丢掉。
+   */
+  static async syncAccountStats(
+    username: string,
+    nickname: string,
+    points: number,
+    balance: number,
+    checkInStreak: number,
+    lastCheckInDate: string
+  ): Promise<void> {
+    const cleanName: string = username.trim();
+    if (cleanName.length === 0) {
+      return;
+    }
+    const accounts: StoredAccountRecord[] = await AccountUtil.loadAccounts();
+    const updated: StoredAccountRecord[] = [];
+    let found: boolean = false;
+    for (let i: number = 0; i < accounts.length; i++) {
+      const rec: StoredAccountRecord = accounts[i];
+      if (rec.username === cleanName) {
+        found = true;
+        const nextRec: StoredAccountRecord = {
+          username: rec.username,
+          password: rec.password,
+          nickname: nickname.trim().length > 0 ? nickname.trim() : rec.nickname,
+          email: rec.email,
+          phone: rec.phone,
+          signature: rec.signature,
+          vipLevel: rec.vipLevel,
+          points: points,
+          balance: balance,
+          checkInStreak: checkInStreak,
+          lastCheckInDate: lastCheckInDate
+        };
+        updated.push(nextRec);
+      } else {
+        updated.push(rec);
+      }
+    }
+    if (found) {
+      await AccountUtil.saveAccounts(updated);
+    }
+  }
+
+  private static normalizeRecords(raw: LegacyAccountRecord[]): StoredAccountRecord[] {
+    const result: StoredAccountRecord[] = [];
+    for (let i: number = 0; i < raw.length; i++) {
+      const rec: LegacyAccountRecord = raw[i];
+      result.push({
+        username: rec.username,
+        password: rec.password,
+        nickname: rec.nickname,
+        email: rec.email,
+        phone: rec.phone,
+        signature: rec.signature,
+        vipLevel: rec.vipLevel,
+        points: rec.points,
+        balance: rec.balance,
+        checkInStreak: rec.checkInStreak !== undefined && rec.checkInStreak > 0 ? rec.checkInStreak : 0,
+        lastCheckInDate: rec.lastCheckInDate !== undefined ? rec.lastCheckInDate : ''
+      });
+    }
+    return result;
   }
 
   private static async loadAccounts(): Promise<StoredAccountRecord[]> {
@@ -46,9 +174,9 @@ export class AccountUtil {
       return defaults;
     }
     try {
-      const parsed: StoredAccountRecord[] = JSON.parse(raw) as StoredAccountRecord[];
+      const parsed: LegacyAccountRecord[] = JSON.parse(raw) as LegacyAccountRecord[];
       if (Array.isArray(parsed) && parsed.length > 0) {
-        return parsed;
+        return AccountUtil.normalizeRecords(parsed);
       }
     } catch (err) {
       const error: BusinessError = err as BusinessError;
@@ -107,7 +235,9 @@ export class AccountUtil {
       signature: signature.length > 0 ? signature : '热爱生活，乐享鸿蒙优品',
       vipLevel: '黄金会员',
       points: 200,
-      balance: 2000.00
+      balance: 2000.00,
+      checkInStreak: 0,
+      lastCheckInDate: ''
     };
 
     const nextAccounts: StoredAccountRecord[] = accounts.slice();
@@ -137,8 +267,8 @@ export class AccountUtil {
           vipLevel: record.vipLevel,
           points: record.points,
           balance: record.balance,
-          checkInStreak: 3,
-          lastCheckInDate: ''
+          checkInStreak: record.checkInStreak,
+          lastCheckInDate: record.lastCheckInDate
         };
         Logger.info(TAG, `Account login succeeded: ${cleanName}`);
         return profile;
@@ -213,7 +343,9 @@ export class AccountUtil {
           signature: signature.trim(),
           vipLevel: rec.vipLevel,
           points: rec.points,
-          balance: rec.balance
+          balance: rec.balance,
+          checkInStreak: rec.checkInStreak,
+          lastCheckInDate: rec.lastCheckInDate
         };
         updated.push(nextRec);
       } else {
