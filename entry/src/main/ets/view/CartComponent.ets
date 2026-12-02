@@ -90,16 +90,32 @@ export struct CartComponent {
     return Math.round(subtotal * 100) / 100;
   }
 
+  private getSelectableKindCount(): number {
+    let count: number = 0;
+    for (let i: number = 0; i < this.cartItems.length; i++) {
+      if (this.cartItems[i].stock > 0) {
+        count += 1;
+      }
+    }
+    return count;
+  }
+
   private isAllSelected(): boolean {
     if (this.cartItems.length === 0) {
       return false;
     }
+    let selectableCount: number = 0;
     for (let i: number = 0; i < this.cartItems.length; i++) {
+      // Sold-out rows are never selectable, so they must not block the "select all" state.
+      if (this.cartItems[i].stock <= 0) {
+        continue;
+      }
+      selectableCount += 1;
       if (!this.cartItems[i].selected) {
         return false;
       }
     }
-    return true;
+    return selectableCount > 0;
   }
 
   private getEstimatedBestCoupon(subtotal: number): CouponItem | undefined {
@@ -380,7 +396,12 @@ export struct CartComponent {
         .justifyContent(FlexAlign.Center)
         .alignItems(HorizontalAlign.Center)
         .margin({ right: 10 })
+        .opacity(item.stock <= 0 ? 0.4 : 1)
         .onClick((): void => {
+          if (item.stock <= 0) {
+            promptAction.showToast({ message: '该规格已售罄，无法选中结算', duration: 1500 });
+            return;
+          }
           MallStore.toggleCartSelect(item.cartKey);
         })
 
@@ -693,6 +714,10 @@ export struct CartComponent {
           .margin({ left: 6 })
       }
       .onClick((): void => {
+        if (this.getSelectableKindCount() === 0) {
+          promptAction.showToast({ message: '购物车商品均已售罄，暂无可结算商品', duration: 1500 });
+          return;
+        }
         MallStore.toggleCartSelectAll(!this.isAllSelected());
       })
 

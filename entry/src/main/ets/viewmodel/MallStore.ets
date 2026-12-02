@@ -794,7 +794,8 @@ export class MallStore {
     for (let i: number = 0; i < current.length; i++) {
       const item: CartItem = MallStore.cloneCartItem(current[i]);
       if (item.cartKey === cartKey) {
-        item.selected = !item.selected;
+        // Sold-out rows cannot be selected: they would fail at createOrder anyway.
+        item.selected = item.stock > 0 ? !item.selected : false;
       }
       nextList.push(item);
     }
@@ -806,7 +807,8 @@ export class MallStore {
     const nextList: CartItem[] = [];
     for (let i: number = 0; i < current.length; i++) {
       const item: CartItem = MallStore.cloneCartItem(current[i]);
-      item.selected = selected;
+      // Bulk selection never picks up sold-out rows, otherwise checkout dies on stock validation.
+      item.selected = selected && item.stock > 0;
       nextList.push(item);
     }
     MallStore.commitCartItems(nextList);
