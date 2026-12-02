@@ -1,0 +1,24 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "鸿蒙优品商城主入口模块"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "鸿蒙优品商城应用入口"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "鸿蒙优品商城"
+    },
+    {
+      "name": "app_name",
+      "value": "鸿蒙优品商城"
+    },
+    {
+      "name": "location_permission_reason",
+      "value": "用于自动定位您所在的城市以推荐本地配送与门店服务"
+    }
+  ]
+}

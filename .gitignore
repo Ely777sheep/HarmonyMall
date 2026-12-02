@@ -1,0 +1,28 @@
+# HarmonyOS / DevEco Studio build & tooling artifacts
+.hvigor/
+.idea/
+.cxx/
+.preview/
+build/
+entry/build/
+**/build/
+oh_modules/
+entry/oh_modules/
+**/oh_modules/
+local.properties
+
+# Compiled HarmonyOS packages
+*.hsp
+*.hap
+*.app
+*.har
+
+# Logs and temporary files
+*.log
+npm-debug.log*
+hvigor-debug.log*
+
+# OS generated files
+.DS_Store
+Thumbs.db
+Desktop.ini

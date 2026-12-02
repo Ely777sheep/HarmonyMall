@@ -1,0 +1,24 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "HarmonyMall Main Entry Module"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "HarmonyMall Main Entry Ability"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "HarmonyMall"
+    },
+    {
+      "name": "app_name",
+      "value": "HarmonyMall"
+    },
+    {
+      "name": "location_permission_reason",
+      "value": "Used to detect your city for local delivery and store recommendations"
+    }
+  ]
+}

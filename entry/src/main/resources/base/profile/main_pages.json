@@ -1,0 +1,18 @@
+{
+  "src": [
+    "pages/ListIndex",
+    "pages/CitySearchPage",
+    "pages/SearchPage",
+    "pages/ActivityPage",
+    "pages/GoodsDetailPage",
+    "pages/CartPage",
+    "pages/CheckoutPage",
+    "pages/AddressManagePage",
+    "pages/OrderListPage",
+    "pages/AccountPage",
+    "pages/FavoritesPage",
+    "pages/FootprintsPage",
+    "pages/CouponCenterPage",
+    "pages/SettingsPage"
+  ]
+}

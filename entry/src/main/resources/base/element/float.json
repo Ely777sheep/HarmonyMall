@@ -1,0 +1,28 @@
+{
+  "float": [
+    {
+      "name": "font_title",
+      "value": "18fp"
+    },
+    {
+      "name": "font_subtitle",
+      "value": "15fp"
+    },
+    {
+      "name": "font_body",
+      "value": "14fp"
+    },
+    {
+      "name": "font_caption",
+      "value": "12fp"
+    },
+    {
+      "name": "page_padding",
+      "value": "12vp"
+    },
+    {
+      "name": "card_radius",
+      "value": "12vp"
+    }
+  ]
+}

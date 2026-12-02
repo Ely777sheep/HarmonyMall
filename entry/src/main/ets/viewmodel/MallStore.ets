@@ -1,0 +1,1508 @@
+import { common } from '@kit.AbilityKit';
+import { BusinessError } from '@kit.BasicServicesKit';
+import {
+  ActivityMode,
+  AddressItem,
+  CartItem,
+  CouponItem,
+  FootprintItem,
+  GoodsCategory,
+  GoodsItem,
+  LogisticsNode,
+  OrderGoodsSnapshot,
+  OrderItem,
+  OrderStatus,
+  PaymentMethod,
+  ProductReview,
+  SkuOption,
+  SortType,
+  ThemeId,
+  UserProfile
+} from '../model/MallModels';
+import { CommonConstants, PrefKeys, StorageKeys } from '../common/CommonConstants';
+import { ThemeManager } from '../common/ThemeManager';
+import { PreferencesUtil } from '../utils/PreferencesUtil';
+import { WindowPrivacyUtil } from '../utils/WindowPrivacyUtil';
+import { Logger } from '../utils/Logger';
+import {
+  ALL_COUPONS,
+  createDefaultUserProfile,
+  createSeedAddresses,
+  createSeedCartItems,
+  createSeedOrders,
+  createSeedReviews,
+  INITIAL_GOODS_LIST
+} from './InitialData';
+
+const TAG: string = 'MallStore';
+
+export class MallStore {
+  private static defaultsInitialized: boolean = false;
+  private static orderSeqCounter: number = 200;
+
+  private static pad2(num: number): string {
+    return num < 10 ? `0${num}` : `${num}`;
+  }
+
+  private static getTodayDateString(): string {
+    const now: Date = new Date();
+    const y: number = now.getFullYear();
+    const m: string = MallStore.pad2(now.getMonth() + 1);
+    const d: string = MallStore.pad2(now.getDate());
+    return `${y}-${m}-${d}`;
+  }
+
+  private static getNowDateTimeString(): string {
+    const now: Date = new Date();
+    const datePart: string = MallStore.getTodayDateString();
+    const hh: string = MallStore.pad2(now.getHours());
+    const mm: string = MallStore.pad2(now.getMinutes());
+    return `${datePart} ${hh}:${mm}`;
+  }
+
+  private static computeCartTotalCount(items: CartItem[]): number {
+    let total: number = 0;
+    for (let i: number = 0; i < items.length; i++) {
+      total += items[i].quantity;
+    }
+    return total;
+  }
+
+  private static cloneAddress(src: AddressItem): AddressItem {
+    const copy: AddressItem = {
+      id: src.id,
+      receiverName: src.receiverName,
+      phone: src.phone,
+      province: src.province,
+      city: src.city,
+      district: src.district,
+      detailAddress: src.detailAddress,
+      tag: src.tag,
+      isDefault: src.isDefault
+    };
+    return copy;
+  }
+
+  private static cloneUserProfile(src: UserProfile): UserProfile {
+    const copy: UserProfile = {
+      isLoggedIn: src.isLoggedIn,
+      username: src.username,
+      nickname: src.nickname,
+      email: src.email,
+      phone: src.phone,
+      signature: src.signature,
+      vipLevel: src.vipLevel,
+      points: src.points,
+      balance: src.balance,
+      checkInStreak: src.checkInStreak,
+      lastCheckInDate: src.lastCheckInDate
+    };
+    return copy;
+  }
+
+  private static cloneCartItem(src: CartItem): CartItem {
+    const copy: CartItem = {
+      cartKey: src.cartKey,
+      goodsId: src.goodsId,
+      skuId: src.skuId,
+      title: src.title,
+      imageName: src.imageName,
+      skuLabel: src.skuLabel,
+      price: src.price,
+      originalPrice: src.originalPrice,
+      quantity: src.quantity,
+      stock: src.stock,
+      selected: src.selected,
+      shopName: src.shopName,
+      isSelfOperated: src.isSelfOperated
+    };
+    return copy;
+  }
+
+  private static cloneOrder(src: OrderItem): OrderItem {
+    const itemsCopy: OrderGoodsSnapshot[] = [];
+    for (let i: number = 0; i < src.items.length; i++) {
+      const it: OrderGoodsSnapshot = src.items[i];
+      itemsCopy.push({
+        goodsId: it.goodsId,
+        skuId: it.skuId,
+        title: it.title,
+        imageName: it.imageName,
+        skuLabel: it.skuLabel,
+        price: it.price,
+        quantity: it.quantity
+      });
+    }
+    const logCopy: LogisticsNode[] = [];
+    for (let j: number = 0; j < src.logistics.length; j++) {
+      const node: LogisticsNode = src.logistics[j];
+      logCopy.push({
+        time: node.time,
+        statusTitle: node.statusTitle,
+        description: node.description,
+        location: node.location
+      });
+    }
+    const copy: OrderItem = {
+      orderId: src.orderId,
+      createTime: src.createTime,
+      status: src.status,
+      items: itemsCopy,
+      subtotal: src.subtotal,
+      discountAmount: src.discountAmount,
+      shippingFee: src.shippingFee,
+      totalAmount: src.totalAmount,
+      couponId: src.couponId,
+      address: MallStore.cloneAddress(src.address),
+      paymentMethod: src.paymentMethod,
+      note: src.note,
+      trackingNo: src.trackingNo,
+      carrier: src.carrier,
+      logistics: logCopy,
+      refundReason: src.refundReason
+    };
+    return copy;
+  }
+
+  private static persistString(key: string, value: string): void {
+    PreferencesUtil.putString(key, value).catch((err: BusinessError): void => {
+      Logger.error(TAG, `Persist string failed key=${key}: ${err.message}`);
+    });
+  }
+
+  private static persistBoolean(key: string, value: boolean): void {
+    PreferencesUtil.putBoolean(key, value).catch((err: BusinessError): void => {
+      Logger.error(TAG, `Persist boolean failed key=${key}: ${err.message}`);
+    });
+  }
+
+  // ==================== Lifecycle ====================
+
+  static initDefaults(): void {
+    if (MallStore.defaultsInitialized) {
+      return;
+    }
+    const seedCart: CartItem[] = createSeedCartItems();
+    const seedAddresses: AddressItem[] = createSeedAddresses();
+    const defaultAddrId: string = seedAddresses.length > 0 ? seedAddresses[0].id : '';
+
+    AppStorage.setOrCreate<ThemeId>(StorageKeys.THEME_ID, ThemeId.RED);
+    AppStorage.setOrCreate<string>(StorageKeys.CURRENT_CITY, CommonConstants.DEFAULT_CITY);
+    AppStorage.setOrCreate<CartItem[]>(StorageKeys.CART_ITEMS, seedCart);
+    AppStorage.setOrCreate<number>(StorageKeys.CART_TOTAL_COUNT, MallStore.computeCartTotalCount(seedCart));
+    AppStorage.setOrCreate<OrderItem[]>(StorageKeys.ORDERS, createSeedOrders());
+    AppStorage.setOrCreate<AddressItem[]>(StorageKeys.ADDRESSES, seedAddresses);
+    AppStorage.setOrCreate<string>(StorageKeys.SELECTED_CHECKOUT_ADDRESS_ID, defaultAddrId);
+    AppStorage.setOrCreate<string[]>(StorageKeys.FAVORITE_IDS, []);
+    AppStorage.setOrCreate<FootprintItem[]>(StorageKeys.FOOTPRINTS, []);
+    AppStorage.setOrCreate<string[]>(StorageKeys.CLAIMED_COUPON_IDS, ['cp_new_20']);
+    AppStorage.setOrCreate<string[]>(StorageKeys.USED_COUPON_IDS, []);
+    AppStorage.setOrCreate<string[]>(StorageKeys.SEARCH_HISTORY, ['鸿蒙旗舰手机', '蓝牙降噪耳机']);
+    AppStorage.setOrCreate<ProductReview[]>(StorageKeys.REVIEWS, createSeedReviews());
+    AppStorage.setOrCreate<UserProfile>(StorageKeys.USER_PROFILE, createDefaultUserProfile());
+    AppStorage.setOrCreate<boolean>(StorageKeys.PRIVACY_MODE, false);
+    AppStorage.setOrCreate<boolean>(StorageKeys.BIOMETRIC_PAY_ENABLED, true);
+    AppStorage.setOrCreate<string>(StorageKeys.PAYMENT_PIN, CommonConstants.DEFAULT_PAYMENT_PIN);
+    AppStorage.setOrCreate<number>(StorageKeys.MAIN_TAB_INDEX, 0);
+
+    MallStore.defaultsInitialized = true;
+    Logger.info(TAG, 'MallStore default state initialized.');
+  }
+
+  static async hydrateFromPreferences(context: common.Context): Promise<void> {
+    MallStore.initDefaults();
+    await PreferencesUtil.init(context);
+
+    const savedThemeRaw: string = await PreferencesUtil.getString(PrefKeys.THEME_ID, '');
+    if (savedThemeRaw.length > 0) {
+      AppStorage.setOrCreate<ThemeId>(StorageKeys.THEME_ID, ThemeManager.parseThemeId(savedThemeRaw));
+    }
+
+    const savedCity: string = await PreferencesUtil.getString(PrefKeys.CURRENT_CITY, '');
+    if (savedCity.length > 0) {
+      AppStorage.setOrCreate<string>(StorageKeys.CURRENT_CITY, savedCity);
+    }
+
+    const savedCartRaw: string = await PreferencesUtil.getString(PrefKeys.CART_ITEMS, '');
+    if (savedCartRaw.length > 0) {
+      try {
+        const cartList: CartItem[] = JSON.parse(savedCartRaw) as CartItem[];
+        if (Array.isArray(cartList)) {
+          AppStorage.setOrCreate<CartItem[]>(StorageKeys.CART_ITEMS, cartList);
+          AppStorage.setOrCreate<number>(StorageKeys.CART_TOTAL_COUNT, MallStore.computeCartTotalCount(cartList));
+        }
+      } catch (err) {
+        const error: BusinessError = err as BusinessError;
+        Logger.warn(TAG, `Failed to hydrate cart: ${error.message}`);
+      }
+    }
+
+    const savedOrdersRaw: string = await PreferencesUtil.getString(PrefKeys.ORDERS, '');
+    if (savedOrdersRaw.length > 0) {
+      try {
+        const orderList: OrderItem[] = JSON.parse(savedOrdersRaw) as OrderItem[];
+        if (Array.isArray(orderList)) {
+          AppStorage.setOrCreate<OrderItem[]>(StorageKeys.ORDERS, orderList);
+        }
+      } catch (err) {
+        const error: BusinessError = err as BusinessError;
+        Logger.warn(TAG, `Failed to hydrate orders: ${error.message}`);
+      }
+    }
+
+    const savedAddrRaw: string = await PreferencesUtil.getString(PrefKeys.ADDRESSES, '');
+    if (savedAddrRaw.length > 0) {
+      try {
+        const addrList: AddressItem[] = JSON.parse(savedAddrRaw) as AddressItem[];
+        if (Array.isArray(addrList)) {
+          AppStorage.setOrCreate<AddressItem[]>(StorageKeys.ADDRESSES, addrList);
+          const defAddr: AddressItem | undefined = MallStore.getDefaultAddress();
+          AppStorage.setOrCreate<string>(
+            StorageKeys.SELECTED_CHECKOUT_ADDRESS_ID,
+            defAddr !== undefined ? defAddr.id : ''
+          );
+        }
+      } catch (err) {
+        const error: BusinessError = err as BusinessError;
+        Logger.warn(TAG, `Failed to hydrate addresses: ${error.message}`);
+      }
+    }
+
+    const savedFavRaw: string = await PreferencesUtil.getString(PrefKeys.FAVORITE_IDS, '');
+    if (savedFavRaw.length > 0) {
+      try {
+        const favList: string[] = JSON.parse(savedFavRaw) as string[];
+        if (Array.isArray(favList)) {
+          AppStorage.setOrCreate<string[]>(StorageKeys.FAVORITE_IDS, favList);
+        }
+      } catch (err) {
+        const error: BusinessError = err as BusinessError;
+        Logger.warn(TAG, `Failed to hydrate favorites: ${error.message}`);
+      }
+    }
+
+    const savedFpRaw: string = await PreferencesUtil.getString(PrefKeys.FOOTPRINTS, '');
+    if (savedFpRaw.length > 0) {
+      try {
+        const fpList: FootprintItem[] = JSON.parse(savedFpRaw) as FootprintItem[];
+        if (Array.isArray(fpList)) {
+          AppStorage.setOrCreate<FootprintItem[]>(StorageKeys.FOOTPRINTS, fpList);
+        }
+      } catch (err) {
+        const error: BusinessError = err as BusinessError;
+        Logger.warn(TAG, `Failed to hydrate footprints: ${error.message}`);
+      }
+    }
+
+    const savedClaimedRaw: string = await PreferencesUtil.getString(PrefKeys.CLAIMED_COUPONS, '');
+    if (savedClaimedRaw.length > 0) {
+      try {
+        const claimedList: string[] = JSON.parse(savedClaimedRaw) as string[];
+        if (Array.isArray(claimedList)) {
+          AppStorage.setOrCreate<string[]>(StorageKeys.CLAIMED_COUPON_IDS, claimedList);
+        }
+      } catch (err) {
+        const error: BusinessError = err as BusinessError;
+        Logger.warn(TAG, `Failed to hydrate claimed coupons: ${error.message}`);
+      }
+    }
+
+    const savedUsedRaw: string = await PreferencesUtil.getString(PrefKeys.USED_COUPONS, '');
+    if (savedUsedRaw.length > 0) {
+      try {
+        const usedList: string[] = JSON.parse(savedUsedRaw) as string[];
+        if (Array.isArray(usedList)) {
+          AppStorage.setOrCreate<string[]>(StorageKeys.USED_COUPON_IDS, usedList);
+        }
+      } catch (err) {
+        const error: BusinessError = err as BusinessError;
+        Logger.warn(TAG, `Failed to hydrate used coupons: ${error.message}`);
+      }
+    }
+
+    const savedHistoryRaw: string = await PreferencesUtil.getString(PrefKeys.SEARCH_HISTORY, '');
+    if (savedHistoryRaw.length > 0) {
+      try {
+        const historyList: string[] = JSON.parse(savedHistoryRaw) as string[];
+        if (Array.isArray(historyList)) {
+          AppStorage.setOrCreate<string[]>(StorageKeys.SEARCH_HISTORY, historyList);
+        }
+      } catch (err) {
+        const error: BusinessError = err as BusinessError;
+        Logger.warn(TAG, `Failed to hydrate search history: ${error.message}`);
+      }
+    }
+
+    const savedReviewsRaw: string = await PreferencesUtil.getString(PrefKeys.REVIEWS, '');
+    if (savedReviewsRaw.length > 0) {
+      try {
+        const reviewList: ProductReview[] = JSON.parse(savedReviewsRaw) as ProductReview[];
+        if (Array.isArray(reviewList)) {
+          AppStorage.setOrCreate<ProductReview[]>(StorageKeys.REVIEWS, reviewList);
+        }
+      } catch (err) {
+        const error: BusinessError = err as BusinessError;
+        Logger.warn(TAG, `Failed to hydrate reviews: ${error.message}`);
+      }
+    }
+
+    const savedProfileRaw: string = await PreferencesUtil.getString(PrefKeys.USER_PROFILE, '');
+    if (savedProfileRaw.length > 0) {
+      try {
+        const profile: UserProfile = JSON.parse(savedProfileRaw) as UserProfile;
+        if (profile !== undefined && profile !== null && typeof profile.username === 'string') {
+          AppStorage.setOrCreate<UserProfile>(StorageKeys.USER_PROFILE, profile);
+        }
+      } catch (err) {
+        const error: BusinessError = err as BusinessError;
+        Logger.warn(TAG, `Failed to hydrate user profile: ${error.message}`);
+      }
+    }
+
+    const savedPrivacy: boolean = await PreferencesUtil.getBoolean(PrefKeys.PRIVACY_MODE, false);
+    AppStorage.setOrCreate<boolean>(StorageKeys.PRIVACY_MODE, savedPrivacy);
+    if (savedPrivacy) {
+      await WindowPrivacyUtil.setPrivacyMode(true);
+    }
+
+    const savedBiometric: boolean = await PreferencesUtil.getBoolean(PrefKeys.BIOMETRIC_PAY, true);
+    AppStorage.setOrCreate<boolean>(StorageKeys.BIOMETRIC_PAY_ENABLED, savedBiometric);
+
+    const savedPin: string = await PreferencesUtil.getString(PrefKeys.PAYMENT_PIN, '');
+    if (savedPin.length === 6) {
+      AppStorage.setOrCreate<string>(StorageKeys.PAYMENT_PIN, savedPin);
+    }
+
+    Logger.info(TAG, 'MallStore hydrated from Preferences.');
+  }
+
+  static async resetDemoData(): Promise<void> {
+    await PreferencesUtil.clearAll();
+    MallStore.defaultsInitialized = false;
+    MallStore.initDefaults();
+    await WindowPrivacyUtil.setPrivacyMode(false);
+    Logger.info(TAG, 'MallStore reset to demo defaults.');
+  }
+
+  // ==================== Catalog Query Helpers ====================
+
+  static getAllGoods(): GoodsItem[] {
+    return INITIAL_GOODS_LIST.slice();
+  }
+
+  static getGoodsById(goodsId: string): GoodsItem | undefined {
+    for (let i: number = 0; i < INITIAL_GOODS_LIST.length; i++) {
+      if (INITIAL_GOODS_LIST[i].id === goodsId) {
+        return INITIAL_GOODS_LIST[i];
+      }
+    }
+    return undefined;
+  }
+
+  private static buildSearchableText(item: GoodsItem): string {
+    let text: string = `${item.title} ${item.subtitle} ${item.brand} ${item.subCategory} ${item.category} ${item.shopName}`;
+    for (let t: number = 0; t < item.tags.length; t++) {
+      text = `${text} ${item.tags[t]}`;
+    }
+    return text.toLowerCase();
+  }
+
+  private static matchesSemanticKeyword(item: GoodsItem, cleanKeyword: string): boolean {
+    if (cleanKeyword === '限时秒杀' || cleanKeyword === '秒杀') {
+      return item.isFlashSale;
+    }
+    if (cleanKeyword === '高好评榜' || cleanKeyword === '好评榜') {
+      return item.positiveRate >= 99;
+    }
+    if (cleanKeyword === '新品首发' || cleanKeyword === '新品') {
+      return item.isNewArrival;
+    }
+    if (cleanKeyword === '自营') {
+      return item.isSelfOperated;
+    }
+    if (cleanKeyword === '拼团' || cleanKeyword === '拼团特惠') {
+      return item.groupBuyPrice > 0 && item.groupBuyPrice < item.price;
+    }
+    if (cleanKeyword === '积分' || cleanKeyword === '积分商城' || cleanKeyword === '积分兑换') {
+      return item.pointsCost > 0;
+    }
+    return false;
+  }
+
+  private static matchesKeywordDirect(item: GoodsItem, cleanKeyword: string): boolean {
+    if (MallStore.matchesSemanticKeyword(item, cleanKeyword)) {
+      return true;
+    }
+    const searchable: string = MallStore.buildSearchableText(item);
+    if (searchable.indexOf(cleanKeyword) >= 0) {
+      return true;
+    }
+    if (cleanKeyword.indexOf(' ') >= 0) {
+      const tokens: string[] = cleanKeyword.split(' ');
+      let hasToken: boolean = false;
+      for (let i: number = 0; i < tokens.length; i++) {
+        const token: string = tokens[i].trim();
+        if (token.length === 0) {
+          continue;
+        }
+        hasToken = true;
+        if (searchable.indexOf(token) < 0 && !MallStore.matchesSemanticKeyword(item, token)) {
+          return false;
+        }
+      }
+      return hasToken;
+    }
+    return false;
+  }
+
+  private static matchesKeywordFuzzy(item: GoodsItem, cleanKeyword: string): boolean {
+    if (cleanKeyword.length < 4) {
+      return false;
+    }
+    const searchable: string = MallStore.buildSearchableText(item);
+    const segments: string[] = [];
+    for (let i: number = 0; i + 2 <= cleanKeyword.length; i += 2) {
+      const seg: string = cleanKeyword.slice(i, i + 2).trim();
+      if (seg.length === 2) {
+        segments.push(seg);
+      }
+    }
+    if (cleanKeyword.length % 2 === 1 && cleanKeyword.length >= 3) {
+      const tail: string = cleanKeyword.slice(cleanKeyword.length - 2).trim();
+      if (tail.length === 2 && segments.indexOf(tail) < 0) {
+        segments.push(tail);
+      }
+    }
+    if (segments.length < 2) {
+      return false;
+    }
+    let matchedCount: number = 0;
+    for (let i: number = 0; i < segments.length; i++) {
+      if (searchable.indexOf(segments[i]) >= 0) {
+        matchedCount++;
+      }
+    }
+    return matchedCount >= 2;
+  }
+
+  private static sortGoodsList(list: GoodsItem[], sortType: SortType): void {
+    if (sortType === SortType.SALES_DESC) {
+      list.sort((a: GoodsItem, b: GoodsItem): number => b.salesCount - a.salesCount);
+    } else if (sortType === SortType.PRICE_ASC) {
+      list.sort((a: GoodsItem, b: GoodsItem): number => a.price - b.price);
+    } else if (sortType === SortType.PRICE_DESC) {
+      list.sort((a: GoodsItem, b: GoodsItem): number => b.price - a.price);
+    } else if (sortType === SortType.RATING_DESC) {
+      list.sort((a: GoodsItem, b: GoodsItem): number => {
+        if (b.positiveRate !== a.positiveRate) {
+          return b.positiveRate - a.positiveRate;
+        }
+        return b.reviewCount - a.reviewCount;
+      });
+    }
+  }
+
+  static queryGoods(
+    category: GoodsCategory | string,
+    keyword: string,
+    sortType: SortType,
+    onlySelfOperated: boolean,
+    minPrice: number,
+    maxPrice: number
+  ): GoodsItem[] {
+    const cleanKeyword: string = keyword.trim().toLowerCase();
+    const baseCandidates: GoodsItem[] = [];
+
+    for (let i: number = 0; i < INITIAL_GOODS_LIST.length; i++) {
+      const item: GoodsItem = INITIAL_GOODS_LIST[i];
+
+      if (category.length > 0 && category !== '全部') {
+        if (category === GoodsCategory.FEATURED) {
+          if (!item.isFeatured && item.category !== GoodsCategory.FEATURED) {
+            continue;
+          }
+        } else if (item.category !== category && item.subCategory !== category && item.brand !== category) {
+          continue;
+        }
+      }
+
+      if (onlySelfOperated && !item.isSelfOperated) {
+        continue;
+      }
+
+      if (minPrice > 0 && item.price < minPrice) {
+        continue;
+      }
+
+      if (maxPrice > 0 && item.price > maxPrice) {
+        continue;
+      }
+
+      baseCandidates.push(item);
+    }
+
+    let filtered: GoodsItem[] = [];
+    if (cleanKeyword.length === 0) {
+      filtered = baseCandidates;
+    } else {
+      for (let i: number = 0; i < baseCandidates.length; i++) {
+        if (MallStore.matchesKeywordDirect(baseCandidates[i], cleanKeyword)) {
+          filtered.push(baseCandidates[i]);
+        }
+      }
+      if (filtered.length === 0) {
+        for (let i: number = 0; i < baseCandidates.length; i++) {
+          if (MallStore.matchesKeywordFuzzy(baseCandidates[i], cleanKeyword)) {
+            filtered.push(baseCandidates[i]);
+          }
+        }
+      }
+    }
+
+    MallStore.sortGoodsList(filtered, sortType);
+    return filtered;
+  }
+
+  static getGoodsByActivity(mode: ActivityMode): GoodsItem[] {
+    const result: GoodsItem[] = [];
+    if (mode === ActivityMode.FLASH_SALE) {
+      for (let i: number = 0; i < INITIAL_GOODS_LIST.length; i++) {
+        if (INITIAL_GOODS_LIST[i].isFlashSale) {
+          result.push(INITIAL_GOODS_LIST[i]);
+        }
+      }
+      return result;
+    }
+
+    if (mode === ActivityMode.NEW_ARRIVALS) {
+      for (let i: number = 0; i < INITIAL_GOODS_LIST.length; i++) {
+        if (INITIAL_GOODS_LIST[i].isNewArrival) {
+          result.push(INITIAL_GOODS_LIST[i]);
+        }
+      }
+      return result;
+    }
+
+    if (mode === ActivityMode.HOT_RANKING) {
+      const sorted: GoodsItem[] = INITIAL_GOODS_LIST.slice();
+      sorted.sort((a: GoodsItem, b: GoodsItem): number => b.salesCount - a.salesCount);
+      return sorted.slice(0, 18);
+    }
+
+    if (mode === ActivityMode.GROUP_BUY) {
+      for (let i: number = 0; i < INITIAL_GOODS_LIST.length; i++) {
+        const g: GoodsItem = INITIAL_GOODS_LIST[i];
+        if (g.groupBuyPrice > 0 && g.groupBuyPrice < g.price) {
+          result.push(g);
+        }
+      }
+      return result;
+    }
+
+    if (mode === ActivityMode.POINTS_MALL) {
+      for (let i: number = 0; i < INITIAL_GOODS_LIST.length; i++) {
+        if (INITIAL_GOODS_LIST[i].pointsCost > 0) {
+          result.push(INITIAL_GOODS_LIST[i]);
+        }
+      }
+      result.sort((a: GoodsItem, b: GoodsItem): number => a.pointsCost - b.pointsCost);
+      return result;
+    }
+
+    // ActivityMode.DAILY_PICKS
+    for (let i: number = 0; i < INITIAL_GOODS_LIST.length; i++) {
+      const g: GoodsItem = INITIAL_GOODS_LIST[i];
+      if (g.isFeatured || g.positiveRate >= 99) {
+        result.push(g);
+      }
+    }
+    return result;
+  }
+
+  // ==================== Cart Actions ====================
+
+  static getCartItems(): CartItem[] {
+    const items: CartItem[] | undefined = AppStorage.get<CartItem[]>(StorageKeys.CART_ITEMS);
+    if (items === undefined) {
+      return [];
+    }
+    return items.slice();
+  }
+
+  private static commitCartItems(nextList: CartItem[]): void {
+    AppStorage.setOrCreate<CartItem[]>(StorageKeys.CART_ITEMS, nextList);
+    AppStorage.setOrCreate<number>(StorageKeys.CART_TOTAL_COUNT, MallStore.computeCartTotalCount(nextList));
+    MallStore.persistString(PrefKeys.CART_ITEMS, JSON.stringify(nextList));
+  }
+
+  static addToCart(goods: GoodsItem, sku: SkuOption, quantity: number): void {
+    const addQty: number = Math.max(1, quantity);
+    const cartKey: string = `${goods.id}_${sku.skuId}`;
+    const current: CartItem[] = MallStore.getCartItems();
+    const nextList: CartItem[] = [];
+    let found: boolean = false;
+
+    for (let i: number = 0; i < current.length; i++) {
+      const item: CartItem = MallStore.cloneCartItem(current[i]);
+      if (item.cartKey === cartKey) {
+        found = true;
+        item.quantity = Math.min(sku.stock > 0 ? sku.stock : 99, item.quantity + addQty);
+        item.price = sku.price;
+        item.selected = true;
+      }
+      nextList.push(item);
+    }
+
+    if (!found) {
+      const skuLabel: string = `${sku.color} / ${sku.edition}`;
+      const newCartItem: CartItem = {
+        cartKey: cartKey,
+        goodsId: goods.id,
+        skuId: sku.skuId,
+        title: goods.title,
+        imageName: goods.imageName,
+        skuLabel: skuLabel,
+        price: sku.price,
+        originalPrice: goods.originalPrice > sku.price ? goods.originalPrice : sku.price,
+        quantity: Math.min(sku.stock > 0 ? sku.stock : 99, addQty),
+        stock: sku.stock > 0 ? sku.stock : 99,
+        selected: true,
+        shopName: goods.shopName,
+        isSelfOperated: goods.isSelfOperated
+      };
+      nextList.unshift(newCartItem);
+    }
+
+    MallStore.commitCartItems(nextList);
+  }
+
+  static updateCartQuantity(cartKey: string, delta: number): void {
+    const current: CartItem[] = MallStore.getCartItems();
+    const nextList: CartItem[] = [];
+    for (let i: number = 0; i < current.length; i++) {
+      const item: CartItem = MallStore.cloneCartItem(current[i]);
+      if (item.cartKey === cartKey) {
+        const nextQty: number = item.quantity + delta;
+        if (nextQty <= 0) {
+          continue;
+        }
+        const maxStock: number = item.stock > 0 ? item.stock : 99;
+        item.quantity = Math.min(maxStock, nextQty);
+      }
+      nextList.push(item);
+    }
+    MallStore.commitCartItems(nextList);
+  }
+
+  static toggleCartSelect(cartKey: string): void {
+    const current: CartItem[] = MallStore.getCartItems();
+    const nextList: CartItem[] = [];
+    for (let i: number = 0; i < current.length; i++) {
+      const item: CartItem = MallStore.cloneCartItem(current[i]);
+      if (item.cartKey === cartKey) {
+        item.selected = !item.selected;
+      }
+      nextList.push(item);
+    }
+    MallStore.commitCartItems(nextList);
+  }
+
+  static toggleCartSelectAll(selected: boolean): void {
+    const current: CartItem[] = MallStore.getCartItems();
+    const nextList: CartItem[] = [];
+    for (let i: number = 0; i < current.length; i++) {
+      const item: CartItem = MallStore.cloneCartItem(current[i]);
+      item.selected = selected;
+      nextList.push(item);
+    }
+    MallStore.commitCartItems(nextList);
+  }
+
+  static removeCartItem(cartKey: string): void {
+    const current: CartItem[] = MallStore.getCartItems();
+    const nextList: CartItem[] = [];
+    for (let i: number = 0; i < current.length; i++) {
+      if (current[i].cartKey !== cartKey) {
+        nextList.push(MallStore.cloneCartItem(current[i]));
+      }
+    }
+    MallStore.commitCartItems(nextList);
+  }
+
+  static removeSelectedCartItems(): void {
+    const current: CartItem[] = MallStore.getCartItems();
+    const nextList: CartItem[] = [];
+    for (let i: number = 0; i < current.length; i++) {
+      if (!current[i].selected) {
+        nextList.push(MallStore.cloneCartItem(current[i]));
+      }
+    }
+    MallStore.commitCartItems(nextList);
+  }
+
+  static getSelectedCartItems(): CartItem[] {
+    const current: CartItem[] = MallStore.getCartItems();
+    const selected: CartItem[] = [];
+    for (let i: number = 0; i < current.length; i++) {
+      if (current[i].selected) {
+        selected.push(MallStore.cloneCartItem(current[i]));
+      }
+    }
+    return selected;
+  }
+
+  static getSelectedSubtotal(): number {
+    const current: CartItem[] = MallStore.getCartItems();
+    let subtotal: number = 0;
+    for (let i: number = 0; i < current.length; i++) {
+      if (current[i].selected) {
+        subtotal += current[i].price * current[i].quantity;
+      }
+    }
+    return subtotal;
+  }
+
+  // ==================== Favorites, Footprints & Search History ====================
+
+  static isFavorite(goodsId: string): boolean {
+    const favs: string[] | undefined = AppStorage.get<string[]>(StorageKeys.FAVORITE_IDS);
+    if (favs === undefined) {
+      return false;
+    }
+    return favs.indexOf(goodsId) >= 0;
+  }
+
+  static toggleFavorite(goodsId: string): boolean {
+    const current: string[] = (AppStorage.get<string[]>(StorageKeys.FAVORITE_IDS) ?? []).slice();
+    const idx: number = current.indexOf(goodsId);
+    let nowFavorite: boolean = false;
+    if (idx >= 0) {
+      current.splice(idx, 1);
+      nowFavorite = false;
+    } else {
+      current.unshift(goodsId);
+      nowFavorite = true;
+    }
+    AppStorage.setOrCreate<string[]>(StorageKeys.FAVORITE_IDS, current);
+    MallStore.persistString(PrefKeys.FAVORITE_IDS, JSON.stringify(current));
+    return nowFavorite;
+  }
+
+  static addFootprint(goodsId: string): void {
+    const current: FootprintItem[] = (AppStorage.get<FootprintItem[]>(StorageKeys.FOOTPRINTS) ?? []).slice();
+    const nextList: FootprintItem[] = [];
+    const newEntry: FootprintItem = {
+      goodsId: goodsId,
+      viewedAt: MallStore.getNowDateTimeString()
+    };
+    nextList.push(newEntry);
+
+    for (let i: number = 0; i < current.length; i++) {
+      if (current[i].goodsId !== goodsId && nextList.length < CommonConstants.MAX_FOOTPRINTS) {
+        nextList.push({
+          goodsId: current[i].goodsId,
+          viewedAt: current[i].viewedAt
+        });
+      }
+    }
+    AppStorage.setOrCreate<FootprintItem[]>(StorageKeys.FOOTPRINTS, nextList);
+    MallStore.persistString(PrefKeys.FOOTPRINTS, JSON.stringify(nextList));
+  }
+
+  static clearFootprints(): void {
+    const empty: FootprintItem[] = [];
+    AppStorage.setOrCreate<FootprintItem[]>(StorageKeys.FOOTPRINTS, empty);
+    MallStore.persistString(PrefKeys.FOOTPRINTS, JSON.stringify(empty));
+  }
+
+  static addSearchHistory(keyword: string): void {
+    const clean: string = keyword.trim();
+    if (clean.length === 0) {
+      return;
+    }
+    const current: string[] = (AppStorage.get<string[]>(StorageKeys.SEARCH_HISTORY) ?? []).slice();
+    const nextList: string[] = [clean];
+    for (let i: number = 0; i < current.length; i++) {
+      if (current[i] !== clean && nextList.length < CommonConstants.MAX_SEARCH_HISTORY) {
+        nextList.push(current[i]);
+      }
+    }
+    AppStorage.setOrCreate<string[]>(StorageKeys.SEARCH_HISTORY, nextList);
+    MallStore.persistString(PrefKeys.SEARCH_HISTORY, JSON.stringify(nextList));
+  }
+
+  static removeSearchHistory(keyword: string): void {
+    const current: string[] = (AppStorage.get<string[]>(StorageKeys.SEARCH_HISTORY) ?? []).slice();
+    const nextList: string[] = [];
+    for (let i: number = 0; i < current.length; i++) {
+      if (current[i] !== keyword) {
+        nextList.push(current[i]);
+      }
+    }
+    AppStorage.setOrCreate<string[]>(StorageKeys.SEARCH_HISTORY, nextList);
+    MallStore.persistString(PrefKeys.SEARCH_HISTORY, JSON.stringify(nextList));
+  }
+
+  static clearSearchHistory(): void {
+    const empty: string[] = [];
+    AppStorage.setOrCreate<string[]>(StorageKeys.SEARCH_HISTORY, empty);
+    MallStore.persistString(PrefKeys.SEARCH_HISTORY, JSON.stringify(empty));
+  }
+
+  // ==================== Coupons ====================
+
+  static getAllCoupons(): CouponItem[] {
+    return ALL_COUPONS.slice();
+  }
+
+  static claimCoupon(couponId: string): boolean {
+    let exists: boolean = false;
+    for (let i: number = 0; i < ALL_COUPONS.length; i++) {
+      if (ALL_COUPONS[i].id === couponId) {
+        exists = true;
+        break;
+      }
+    }
+    if (!exists) {
+      return false;
+    }
+
+    const claimed: string[] = (AppStorage.get<string[]>(StorageKeys.CLAIMED_COUPON_IDS) ?? []).slice();
+    if (claimed.indexOf(couponId) >= 0) {
+      return false;
+    }
+    claimed.push(couponId);
+    AppStorage.setOrCreate<string[]>(StorageKeys.CLAIMED_COUPON_IDS, claimed);
+    MallStore.persistString(PrefKeys.CLAIMED_COUPONS, JSON.stringify(claimed));
+    return true;
+  }
+
+  static redeemCouponWithPoints(couponId: string): boolean {
+    let target: CouponItem | undefined = undefined;
+    for (let i: number = 0; i < ALL_COUPONS.length; i++) {
+      if (ALL_COUPONS[i].id === couponId) {
+        target = ALL_COUPONS[i];
+        break;
+      }
+    }
+    if (target === undefined || target.pointsCost <= 0) {
+      return false;
+    }
+
+    const claimed: string[] = (AppStorage.get<string[]>(StorageKeys.CLAIMED_COUPON_IDS) ?? []).slice();
+    if (claimed.indexOf(couponId) >= 0) {
+      return false;
+    }
+
+    const profile: UserProfile = MallStore.getUserProfile();
+    if (profile.points < target.pointsCost) {
+      return false;
+    }
+
+    const nextProfile: UserProfile = MallStore.cloneUserProfile(profile);
+    nextProfile.points = nextProfile.points - target.pointsCost;
+    MallStore.updateUserProfile(nextProfile);
+
+    claimed.push(couponId);
+    AppStorage.setOrCreate<string[]>(StorageKeys.CLAIMED_COUPON_IDS, claimed);
+    MallStore.persistString(PrefKeys.CLAIMED_COUPONS, JSON.stringify(claimed));
+    return true;
+  }
+
+  static getUsableCoupons(orderSubtotal: number): CouponItem[] {
+    const claimed: string[] = AppStorage.get<string[]>(StorageKeys.CLAIMED_COUPON_IDS) ?? [];
+    const used: string[] = AppStorage.get<string[]>(StorageKeys.USED_COUPON_IDS) ?? [];
+    const usable: CouponItem[] = [];
+
+    for (let i: number = 0; i < ALL_COUPONS.length; i++) {
+      const cp: CouponItem = ALL_COUPONS[i];
+      if (claimed.indexOf(cp.id) >= 0 && used.indexOf(cp.id) < 0 && orderSubtotal >= cp.minSpend) {
+        usable.push(cp);
+      }
+    }
+    usable.sort((a: CouponItem, b: CouponItem): number => b.discountAmount - a.discountAmount);
+    return usable;
+  }
+
+  static markCouponUsed(couponId: string): void {
+    if (couponId.length === 0) {
+      return;
+    }
+    const used: string[] = (AppStorage.get<string[]>(StorageKeys.USED_COUPON_IDS) ?? []).slice();
+    if (used.indexOf(couponId) < 0) {
+      used.push(couponId);
+      AppStorage.setOrCreate<string[]>(StorageKeys.USED_COUPON_IDS, used);
+      MallStore.persistString(PrefKeys.USED_COUPONS, JSON.stringify(used));
+    }
+  }
+
+  // ==================== Addresses ====================
+
+  static getAddresses(): AddressItem[] {
+    const list: AddressItem[] | undefined = AppStorage.get<AddressItem[]>(StorageKeys.ADDRESSES);
+    if (list === undefined) {
+      return [];
+    }
+    const copies: AddressItem[] = [];
+    for (let i: number = 0; i < list.length; i++) {
+      copies.push(MallStore.cloneAddress(list[i]));
+    }
+    return copies;
+  }
+
+  static getDefaultAddress(): AddressItem | undefined {
+    const list: AddressItem[] = MallStore.getAddresses();
+    if (list.length === 0) {
+      return undefined;
+    }
+    for (let i: number = 0; i < list.length; i++) {
+      if (list[i].isDefault) {
+        return list[i];
+      }
+    }
+    return list[0];
+  }
+
+  static saveAddress(address: AddressItem): void {
+    const current: AddressItem[] = MallStore.getAddresses();
+    const toSave: AddressItem = MallStore.cloneAddress(address);
+    if (toSave.id.length === 0) {
+      toSave.id = `addr_${Date.now()}`;
+    }
+
+    const nextList: AddressItem[] = [];
+    let replaced: boolean = false;
+    for (let i: number = 0; i < current.length; i++) {
+      const item: AddressItem = MallStore.cloneAddress(current[i]);
+      if (toSave.isDefault) {
+        item.isDefault = false;
+      }
+      if (item.id === toSave.id) {
+        nextList.push(toSave);
+        replaced = true;
+      } else {
+        nextList.push(item);
+      }
+    }
+
+    if (!replaced) {
+      if (nextList.length === 0) {
+        toSave.isDefault = true;
+      }
+      if (toSave.isDefault) {
+        nextList.unshift(toSave);
+      } else {
+        nextList.push(toSave);
+      }
+    }
+
+    // Ensure at least one address is default
+    let hasDefault: boolean = false;
+    for (let i: number = 0; i < nextList.length; i++) {
+      if (nextList[i].isDefault) {
+        hasDefault = true;
+        break;
+      }
+    }
+    if (!hasDefault && nextList.length > 0) {
+      nextList[0].isDefault = true;
+    }
+
+    AppStorage.setOrCreate<AddressItem[]>(StorageKeys.ADDRESSES, nextList);
+    MallStore.persistString(PrefKeys.ADDRESSES, JSON.stringify(nextList));
+
+    if (toSave.isDefault) {
+      AppStorage.setOrCreate<string>(StorageKeys.SELECTED_CHECKOUT_ADDRESS_ID, toSave.id);
+    }
+  }
+
+  static deleteAddress(addressId: string): void {
+    const current: AddressItem[] = MallStore.getAddresses();
+    const nextList: AddressItem[] = [];
+    for (let i: number = 0; i < current.length; i++) {
+      if (current[i].id !== addressId) {
+        nextList.push(MallStore.cloneAddress(current[i]));
+      }
+    }
+
+    if (nextList.length > 0) {
+      let hasDefault: boolean = false;
+      for (let i: number = 0; i < nextList.length; i++) {
+        if (nextList[i].isDefault) {
+          hasDefault = true;
+          break;
+        }
+      }
+      if (!hasDefault) {
+        nextList[0].isDefault = true;
+      }
+    }
+
+    AppStorage.setOrCreate<AddressItem[]>(StorageKeys.ADDRESSES, nextList);
+    MallStore.persistString(PrefKeys.ADDRESSES, JSON.stringify(nextList));
+
+    const selectedId: string = AppStorage.get<string>(StorageKeys.SELECTED_CHECKOUT_ADDRESS_ID) ?? '';
+    if (selectedId === addressId) {
+      AppStorage.setOrCreate<string>(
+        StorageKeys.SELECTED_CHECKOUT_ADDRESS_ID,
+        nextList.length > 0 ? nextList[0].id : ''
+      );
+    }
+  }
+
+  static setDefaultAddress(addressId: string): void {
+    const current: AddressItem[] = MallStore.getAddresses();
+    const nextList: AddressItem[] = [];
+    for (let i: number = 0; i < current.length; i++) {
+      const item: AddressItem = MallStore.cloneAddress(current[i]);
+      item.isDefault = item.id === addressId;
+      nextList.push(item);
+    }
+    AppStorage.setOrCreate<AddressItem[]>(StorageKeys.ADDRESSES, nextList);
+    AppStorage.setOrCreate<string>(StorageKeys.SELECTED_CHECKOUT_ADDRESS_ID, addressId);
+    MallStore.persistString(PrefKeys.ADDRESSES, JSON.stringify(nextList));
+  }
+
+  // ==================== Orders ====================
+
+  static getOrders(): OrderItem[] {
+    const list: OrderItem[] | undefined = AppStorage.get<OrderItem[]>(StorageKeys.ORDERS);
+    if (list === undefined) {
+      return [];
+    }
+    const copies: OrderItem[] = [];
+    for (let i: number = 0; i < list.length; i++) {
+      copies.push(MallStore.cloneOrder(list[i]));
+    }
+    return copies;
+  }
+
+  private static commitOrders(orders: OrderItem[]): void {
+    AppStorage.setOrCreate<OrderItem[]>(StorageKeys.ORDERS, orders);
+    MallStore.persistString(PrefKeys.ORDERS, JSON.stringify(orders));
+  }
+
+  static createOrder(
+    items: OrderGoodsSnapshot[],
+    address: AddressItem,
+    paymentMethod: PaymentMethod,
+    couponId: string,
+    discountAmount: number,
+    shippingFee: number,
+    note: string,
+    paidImmediately: boolean
+  ): OrderItem {
+    let subtotal: number = 0;
+    const snapCopy: OrderGoodsSnapshot[] = [];
+    for (let i: number = 0; i < items.length; i++) {
+      const it: OrderGoodsSnapshot = items[i];
+      subtotal += it.price * it.quantity;
+      snapCopy.push({
+        goodsId: it.goodsId,
+        skuId: it.skuId,
+        title: it.title,
+        imageName: it.imageName,
+        skuLabel: it.skuLabel,
+        price: it.price,
+        quantity: it.quantity
+      });
+    }
+
+    const finalTotal: number = Math.max(0, subtotal - discountAmount + shippingFee);
+    const nowTime: string = MallStore.getNowDateTimeString();
+    MallStore.orderSeqCounter += 1;
+    const orderId: string = `HM${Date.now()}${MallStore.orderSeqCounter}`;
+
+    const logistics: LogisticsNode[] = [];
+    if (paidImmediately) {
+      logistics.push({
+        time: nowTime,
+        statusTitle: '已支付 · 待发货',
+        description: '支付已完成，鸿蒙自营智慧仓正在为您安排极速打包出库',
+        location: `${address.city}区域中心仓`
+      });
+    }
+    logistics.push({
+      time: nowTime,
+      statusTitle: paidImmediately ? '订单已提交' : '等待付款',
+      description: paidImmediately ? '您已成功提交订单' : '订单已生成，请在24小时内完成付款',
+      location: '线上商城'
+    });
+
+    const newOrder: OrderItem = {
+      orderId: orderId,
+      createTime: nowTime,
+      status: paidImmediately ? OrderStatus.PENDING_SHIP : OrderStatus.PENDING_PAY,
+      items: snapCopy,
+      subtotal: subtotal,
+      discountAmount: discountAmount,
+      shippingFee: shippingFee,
+      totalAmount: finalTotal,
+      couponId: couponId,
+      address: MallStore.cloneAddress(address),
+      paymentMethod: paymentMethod,
+      note: note,
+      trackingNo: paidImmediately ? `SF${Date.now().toString().slice(-10)}` : '',
+      carrier: '顺丰速运',
+      logistics: logistics,
+      refundReason: ''
+    };
+
+    if (couponId.length > 0) {
+      MallStore.markCouponUsed(couponId);
+    }
+
+    if (paidImmediately) {
+      const profile: UserProfile = MallStore.getUserProfile();
+      const nextProfile: UserProfile = MallStore.cloneUserProfile(profile);
+      if (paymentMethod === PaymentMethod.BALANCE && nextProfile.balance >= finalTotal) {
+        nextProfile.balance = Math.round((nextProfile.balance - finalTotal) * 100) / 100;
+      }
+      const earnedPoints: number = Math.max(10, Math.floor(finalTotal / 10));
+      nextProfile.points += earnedPoints;
+      MallStore.updateUserProfile(nextProfile);
+    }
+
+    const currentOrders: OrderItem[] = MallStore.getOrders();
+    currentOrders.unshift(newOrder);
+    MallStore.commitOrders(currentOrders);
+
+    return MallStore.cloneOrder(newOrder);
+  }
+
+  static payOrder(orderId: string, paymentMethod: PaymentMethod): boolean {
+    const orders: OrderItem[] = MallStore.getOrders();
+    let targetIndex: number = -1;
+    for (let i: number = 0; i < orders.length; i++) {
+      if (orders[i].orderId === orderId) {
+        targetIndex = i;
+        break;
+      }
+    }
+    if (targetIndex < 0 || orders[targetIndex].status !== OrderStatus.PENDING_PAY) {
+      return false;
+    }
+
+    const order: OrderItem = orders[targetIndex];
+    const profile: UserProfile = MallStore.getUserProfile();
+    if (paymentMethod === PaymentMethod.BALANCE && profile.balance < order.totalAmount) {
+      return false;
+    }
+
+    const nextProfile: UserProfile = MallStore.cloneUserProfile(profile);
+    if (paymentMethod === PaymentMethod.BALANCE) {
+      nextProfile.balance = Math.round((nextProfile.balance - order.totalAmount) * 100) / 100;
+    }
+    nextProfile.points += Math.max(10, Math.floor(order.totalAmount / 10));
+    MallStore.updateUserProfile(nextProfile);
+
+    order.status = OrderStatus.PENDING_SHIP;
+    order.paymentMethod = paymentMethod;
+    order.trackingNo = `SF${Date.now().toString().slice(-10)}`;
+    order.logistics.unshift({
+      time: MallStore.getNowDateTimeString(),
+      statusTitle: '支付成功 · 待发货',
+      description: '您的付款已确认，仓库正在加紧拣货封装',
+      location: `${order.address.city}区域中心仓`
+    });
+
+    MallStore.commitOrders(orders);
+    return true;
+  }
+
+  static cancelOrder(orderId: string): void {
+    const orders: OrderItem[] = MallStore.getOrders();
+    for (let i: number = 0; i < orders.length; i++) {
+      if (orders[i].orderId === orderId && orders[i].status === OrderStatus.PENDING_PAY) {
+        orders[i].status = OrderStatus.CANCELLED;
+        orders[i].logistics.unshift({
+          time: MallStore.getNowDateTimeString(),
+          statusTitle: '订单已取消',
+          description: '买家主动取消了该笔未支付订单',
+          location: '线上商城'
+        });
+        break;
+      }
+    }
+    MallStore.commitOrders(orders);
+  }
+
+  static simulateShipOrder(orderId: string): void {
+    const orders: OrderItem[] = MallStore.getOrders();
+    for (let i: number = 0; i < orders.length; i++) {
+      if (orders[i].orderId === orderId && orders[i].status === OrderStatus.PENDING_SHIP) {
+        orders[i].status = OrderStatus.PENDING_RECEIVE;
+        if (orders[i].trackingNo.length === 0) {
+          orders[i].trackingNo = `SF${Date.now().toString().slice(-10)}`;
+        }
+        orders[i].logistics.unshift({
+          time: MallStore.getNowDateTimeString(),
+          statusTitle: '已发货 · 运输中',
+          description: `包裹已由${orders[i].carrier}揽收发出，运单号 ${orders[i].trackingNo}，正发往${orders[i].address.city}`,
+          location: `${orders[i].address.province}分拨中心`
+        });
+        break;
+      }
+    }
+    MallStore.commitOrders(orders);
+  }
+
+  static confirmReceipt(orderId: string): void {
+    const orders: OrderItem[] = MallStore.getOrders();
+    for (let i: number = 0; i < orders.length; i++) {
+      if (orders[i].orderId === orderId && orders[i].status === OrderStatus.PENDING_RECEIVE) {
+        orders[i].status = OrderStatus.PENDING_REVIEW;
+        orders[i].logistics.unshift({
+          time: MallStore.getNowDateTimeString(),
+          statusTitle: '已签收',
+          description: `收件人【${orders[i].address.receiverName}】已确认收货，期待您的五星好评`,
+          location: `${orders[i].address.city}${orders[i].address.district}`
+        });
+        break;
+      }
+    }
+    MallStore.commitOrders(orders);
+  }
+
+  static applyRefund(orderId: string, reason: string): void {
+    const orders: OrderItem[] = MallStore.getOrders();
+    const cleanReason: string = reason.trim().length > 0 ? reason.trim() : '协商一致申请退款';
+    for (let i: number = 0; i < orders.length; i++) {
+      if (orders[i].orderId === orderId) {
+        orders[i].status = OrderStatus.AFTER_SALE;
+        orders[i].refundReason = cleanReason;
+        orders[i].logistics.unshift({
+          time: MallStore.getNowDateTimeString(),
+          statusTitle: '售后审核中',
+          description: `已提交售后退款申请（原因：${cleanReason}），客服将在24小时内优先处理`,
+          location: '售后服务中心'
+        });
+        break;
+      }
+    }
+    MallStore.commitOrders(orders);
+  }
+
+  static deleteOrder(orderId: string): void {
+    const orders: OrderItem[] = MallStore.getOrders();
+    const remaining: OrderItem[] = [];
+    for (let i: number = 0; i < orders.length; i++) {
+      if (orders[i].orderId !== orderId) {
+        remaining.push(orders[i]);
+      }
+    }
+    MallStore.commitOrders(remaining);
+  }
+
+  static reorderToCart(order: OrderItem): void {
+    for (let i: number = 0; i < order.items.length; i++) {
+      const snap: OrderGoodsSnapshot = order.items[i];
+      const goods: GoodsItem | undefined = MallStore.getGoodsById(snap.goodsId);
+      if (goods !== undefined) {
+        let targetSku: SkuOption | undefined = undefined;
+        for (let s: number = 0; s < goods.skus.length; s++) {
+          if (goods.skus[s].skuId === snap.skuId) {
+            targetSku = goods.skus[s];
+            break;
+          }
+        }
+        if (targetSku === undefined && goods.skus.length > 0) {
+          targetSku = goods.skus[0];
+        }
+        if (targetSku !== undefined) {
+          MallStore.addToCart(goods, targetSku, snap.quantity);
+        }
+      }
+    }
+  }
+
+  // ==================== Reviews ====================
+
+  static getReviewsForGoods(goodsId: string): ProductReview[] {
+    const all: ProductReview[] = AppStorage.get<ProductReview[]>(StorageKeys.REVIEWS) ?? [];
+    const matched: ProductReview[] = [];
+    for (let i: number = 0; i < all.length; i++) {
+      if (all[i].goodsId === goodsId) {
+        matched.push(all[i]);
+      }
+    }
+    return matched;
+  }
+
+  static addReview(
+    goodsId: string,
+    rating: number,
+    skuLabel: string,
+    content: string,
+    tags: string[],
+    orderId?: string
+  ): void {
+    const profile: UserProfile = MallStore.getUserProfile();
+    const all: ProductReview[] = (AppStorage.get<ProductReview[]>(StorageKeys.REVIEWS) ?? []).slice();
+    const clampedRating: number = Math.max(1, Math.min(5, rating));
+    const newReview: ProductReview = {
+      reviewId: `rv_${Date.now()}`,
+      goodsId: goodsId,
+      userName: profile.nickname.length > 0 ? profile.nickname : '鸿蒙用户',
+      rating: clampedRating,
+      skuLabel: skuLabel.length > 0 ? skuLabel : '官方标配',
+      content: content.trim(),
+      createTime: MallStore.getTodayDateString(),
+      hasImage: false,
+      isFollowUp: false,
+      tags: tags.slice()
+    };
+    all.unshift(newReview);
+    AppStorage.setOrCreate<ProductReview[]>(StorageKeys.REVIEWS, all);
+    MallStore.persistString(PrefKeys.REVIEWS, JSON.stringify(all));
+
+    // Reward review points
+    const nextProfile: UserProfile = MallStore.cloneUserProfile(profile);
+    nextProfile.points += 15;
+    MallStore.updateUserProfile(nextProfile);
+
+    // If reviewing an order in PENDING_REVIEW, mark it COMPLETED
+    if (orderId !== undefined && orderId.length > 0) {
+      const orders: OrderItem[] = MallStore.getOrders();
+      let changed: boolean = false;
+      for (let i: number = 0; i < orders.length; i++) {
+        if (orders[i].orderId === orderId && orders[i].status === OrderStatus.PENDING_REVIEW) {
+          orders[i].status = OrderStatus.COMPLETED;
+          changed = true;
+          break;
+        }
+      }
+      if (changed) {
+        MallStore.commitOrders(orders);
+      }
+    }
+  }
+
+  // ==================== User, Points, Balance, City & Settings ====================
+
+  static getUserProfile(): UserProfile {
+    const stored: UserProfile | undefined = AppStorage.get<UserProfile>(StorageKeys.USER_PROFILE);
+    if (stored === undefined) {
+      return createDefaultUserProfile();
+    }
+    return MallStore.cloneUserProfile(stored);
+  }
+
+  static updateUserProfile(profile: UserProfile): void {
+    const copy: UserProfile = MallStore.cloneUserProfile(profile);
+    AppStorage.setOrCreate<UserProfile>(StorageKeys.USER_PROFILE, copy);
+    MallStore.persistString(PrefKeys.USER_PROFILE, JSON.stringify(copy));
+  }
+
+  static performDailyCheckIn(): boolean {
+    const profile: UserProfile = MallStore.getUserProfile();
+    const today: string = MallStore.getTodayDateString();
+    if (profile.lastCheckInDate === today) {
+      return false;
+    }
+    const nextProfile: UserProfile = MallStore.cloneUserProfile(profile);
+    nextProfile.lastCheckInDate = today;
+    nextProfile.checkInStreak += 1;
+    nextProfile.points += CommonConstants.DAILY_CHECKIN_POINTS;
+    MallStore.updateUserProfile(nextProfile);
+    return true;
+  }
+
+  static rechargeBalance(amount: number): void {
+    if (amount <= 0) {
+      return;
+    }
+    const profile: UserProfile = MallStore.getUserProfile();
+    const nextProfile: UserProfile = MallStore.cloneUserProfile(profile);
+    nextProfile.balance = Math.round((nextProfile.balance + amount) * 100) / 100;
+    MallStore.updateUserProfile(nextProfile);
+  }
+
+  static redeemPointsItem(goods: GoodsItem): boolean {
+    if (goods.pointsCost <= 0) {
+      return false;
+    }
+    const profile: UserProfile = MallStore.getUserProfile();
+    if (profile.points < goods.pointsCost) {
+      return false;
+    }
+
+    const nextProfile: UserProfile = MallStore.cloneUserProfile(profile);
+    nextProfile.points -= goods.pointsCost;
+    MallStore.updateUserProfile(nextProfile);
+
+    const addr: AddressItem = MallStore.getDefaultAddress() ?? createSeedAddresses()[0];
+    const firstSku: SkuOption | undefined = goods.skus.length > 0 ? goods.skus[0] : undefined;
+    const snapshot: OrderGoodsSnapshot = {
+      goodsId: goods.id,
+      skuId: firstSku !== undefined ? firstSku.skuId : `${goods.id}_pts`,
+      title: `[积分兑换] ${goods.title}`,
+      imageName: goods.imageName,
+      skuLabel: firstSku !== undefined ? `${firstSku.color} / ${firstSku.edition}` : '积分专享版',
+      price: 0,
+      quantity: 1
+    };
+
+    const nowTime: string = MallStore.getNowDateTimeString();
+    MallStore.orderSeqCounter += 1;
+    const redeemOrder: OrderItem = {
+      orderId: `HM_PTS_${Date.now()}${MallStore.orderSeqCounter}`,
+      createTime: nowTime,
+      status: OrderStatus.PENDING_SHIP,
+      items: [snapshot],
+      subtotal: 0,
+      discountAmount: 0,
+      shippingFee: 0,
+      totalAmount: 0,
+      couponId: '',
+      address: MallStore.cloneAddress(addr),
+      paymentMethod: PaymentMethod.BALANCE,
+      note: `已使用 ${goods.pointsCost} 会员积分全额兑换`,
+      trackingNo: `SF${Date.now().toString().slice(-10)}`,
+      carrier: '顺丰速运',
+      logistics: [
+        {
+          time: nowTime,
+          statusTitle: '积分兑换成功 · 待发货',
+          description: `已扣除 ${goods.pointsCost} 积分，礼品仓正在安排发货`,
+          location: '鸿蒙会员礼品中心'
+        }
+      ],
+      refundReason: ''
+    };
+
+    const currentOrders: OrderItem[] = MallStore.getOrders();
+    currentOrders.unshift(redeemOrder);
+    MallStore.commitOrders(currentOrders);
+    return true;
+  }
+
+  static setCurrentCity(city: string): void {
+    const cleanCity: string = city.trim();
+    if (cleanCity.length === 0) {
+      return;
+    }
+    AppStorage.setOrCreate<string>(StorageKeys.CURRENT_CITY, cleanCity);
+    MallStore.persistString(PrefKeys.CURRENT_CITY, cleanCity);
+  }
+
+  static async setPrivacyMode(enabled: boolean): Promise<boolean> {
+    AppStorage.setOrCreate<boolean>(StorageKeys.PRIVACY_MODE, enabled);
+    await PreferencesUtil.putBoolean(PrefKeys.PRIVACY_MODE, enabled);
+    return await WindowPrivacyUtil.setPrivacyMode(enabled);
+  }
+
+  static setBiometricPayEnabled(enabled: boolean): void {
+    AppStorage.setOrCreate<boolean>(StorageKeys.BIOMETRIC_PAY_ENABLED, enabled);
+    MallStore.persistBoolean(PrefKeys.BIOMETRIC_PAY, enabled);
+  }
+
+  static setPaymentPin(pin: string): void {
+    const cleanPin: string = pin.trim();
+    if (cleanPin.length !== 6) {
+      return;
+    }
+    AppStorage.setOrCreate<string>(StorageKeys.PAYMENT_PIN, cleanPin);
+    MallStore.persistString(PrefKeys.PAYMENT_PIN, cleanPin);
+  }
+}
