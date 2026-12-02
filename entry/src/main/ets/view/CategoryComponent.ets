@@ -11,7 +11,7 @@ import {
   ThemeId,
   ThemePalette
 } from '../model/MallModels';
-import { CommonConstants, resolveMedia, RouteUrls, StorageKeys } from '../common/CommonConstants';
+import { CommonConstants, formatPrice, resolveMedia, RouteUrls, StorageKeys } from '../common/CommonConstants';
 import { ThemeManager } from '../common/ThemeManager';
 import { getCategoryMeta } from '../viewmodel/InitialData';
 import { MallStore } from '../viewmodel/MallStore';
@@ -426,7 +426,7 @@ export struct CategoryComponent {
                     .alignItems(VerticalAlign.Bottom)
 
                     if (item.originalPrice > item.price) {
-                      Text(`¥${item.originalPrice}`)
+                      Text(`¥${formatPrice(item.originalPrice)}`)
                         .fontSize(10)
                         .fontColor(CommonConstants.TEXT_MUTED)
                         .decoration({ type: TextDecorationType.LineThrough, color: CommonConstants.TEXT_MUTED })

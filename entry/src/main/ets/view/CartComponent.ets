@@ -10,7 +10,7 @@ import {
   ThemeId,
   ThemePalette
 } from '../model/MallModels';
-import { CommonConstants, RouteUrls, StorageKeys, resolveMedia } from '../common/CommonConstants';
+import { CommonConstants, formatPrice, RouteUrls, StorageKeys, resolveMedia } from '../common/CommonConstants';
 import { ThemeManager } from '../common/ThemeManager';
 import { MallStore } from '../viewmodel/MallStore';
 import { Logger } from '../utils/Logger';
@@ -724,7 +724,7 @@ export struct CartComponent {
             .alignItems(VerticalAlign.Bottom)
 
             if (this.getEstimatedBestCoupon(this.getSelectedSubtotal()) !== undefined) {
-              Text(`券后预计减 ¥${this.getEstimatedBestCoupon(this.getSelectedSubtotal())?.discountAmount ?? 0}`)
+              Text(`券后预计减 ¥${formatPrice(this.getEstimatedBestCoupon(this.getSelectedSubtotal())?.discountAmount ?? 0)}`)
                 .fontSize(10)
                 .fontColor(this.getTheme().primaryColor)
                 .margin({ top: 2 })

@@ -9,7 +9,7 @@ import {
   ThemePalette,
   UserProfile
 } from '../model/MallModels';
-import { CommonConstants, resolveMedia, RouteUrls, StorageKeys } from '../common/CommonConstants';
+import { CommonConstants, formatPrice, resolveMedia, RouteUrls, StorageKeys } from '../common/CommonConstants';
 import { ThemeManager } from '../common/ThemeManager';
 import { MallStore } from '../viewmodel/MallStore';
 
@@ -168,7 +168,7 @@ struct ActivityPage {
         return `${ratio}折`;
       }
       const saved: number = item.originalPrice - item.price;
-      return `省¥${saved}`;
+      return `省¥${formatPrice(saved)}`;
     }
     return '限时特惠';
   }
@@ -493,14 +493,14 @@ struct ActivityPage {
             .backgroundColor('#FEF3C7')
             .borderRadius(4)
         } else if (this.activityMode === ActivityMode.GROUP_BUY) {
-          Text(`拼团立省 ¥${Math.max(0, item.price - item.groupBuyPrice)} · 已有 ${item.salesCount % 800 + 120} 人成团`)
+          Text(`拼团立省 ¥${formatPrice(Math.max(0, item.price - item.groupBuyPrice))} · 已有 ${item.salesCount % 800 + 120} 人成团`)
             .fontSize(11)
             .fontColor('#BE123C')
             .padding({ left: 6, right: 6, top: 2, bottom: 2 })
             .backgroundColor('#FFE4E6')
             .borderRadius(4)
         } else if (this.activityMode === ActivityMode.POINTS_MALL) {
-          Text(`市场参考价 ¥${item.price} · 顺丰免邮寄送`)
+          Text(`市场参考价 ¥${formatPrice(item.price)} · 顺丰免邮寄送`)
             .fontSize(11)
             .fontColor(CommonConstants.TEXT_SECONDARY)
         } else {
@@ -537,14 +537,14 @@ struct ActivityPage {
                 Text('拼团价')
                   .fontSize(10)
                   .fontColor('#E11D48')
-                Text(`¥${item.groupBuyPrice}`)
+                Text(`¥${formatPrice(item.groupBuyPrice)}`)
                   .fontSize(19)
                   .fontWeight(FontWeight.Bold)
                   .fontColor('#E11D48')
               }
               .alignItems(VerticalAlign.Bottom)
 
-              Text(`单买价 ¥${item.price}`)
+              Text(`单买价 ¥${formatPrice(item.price)}`)
                 .fontSize(11)
                 .fontColor(CommonConstants.TEXT_MUTED)
                 .decoration({ type: TextDecorationType.LineThrough, color: CommonConstants.TEXT_MUTED })
@@ -552,13 +552,13 @@ struct ActivityPage {
             .alignItems(HorizontalAlign.Start)
           } else {
             Row({ space: 6 }) {
-              Text(`¥${item.price}`)
+              Text(`¥${formatPrice(item.price)}`)
                 .fontSize(19)
                 .fontWeight(FontWeight.Bold)
                 .fontColor(this.getTheme().priceColor)
 
               if (item.originalPrice > item.price) {
-                Text(`¥${item.originalPrice}`)
+                Text(`¥${formatPrice(item.originalPrice)}`)
                   .fontSize(11)
                   .fontColor(CommonConstants.TEXT_MUTED)
                   .decoration({ type: TextDecorationType.LineThrough, color: CommonConstants.TEXT_MUTED })

@@ -17,7 +17,7 @@ import {
   ThemePalette,
   UserProfile
 } from '../model/MallModels';
-import { CommonConstants, RouteUrls, StorageKeys, resolveMedia } from '../common/CommonConstants';
+import { CommonConstants, formatPrice, RouteUrls, StorageKeys, resolveMedia } from '../common/CommonConstants';
 import { ThemeManager } from '../common/ThemeManager';
 import { MallStore } from '../viewmodel/MallStore';
 import { createDefaultUserProfile } from '../viewmodel/InitialData';
@@ -686,7 +686,7 @@ export struct MineComponent {
               }
 
               Row() {
-                Text(`¥${goods.price}`)
+                Text(`¥${formatPrice(goods.price)}`)
                   .fontSize(16)
                   .fontWeight(FontWeight.Bold)
                   .fontColor(this.getTheme().priceColor)

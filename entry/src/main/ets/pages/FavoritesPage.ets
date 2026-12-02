@@ -7,7 +7,7 @@ import {
   ThemeId,
   ThemePalette
 } from '../model/MallModels';
-import { CommonConstants, RouteUrls, StorageKeys, resolveMedia } from '../common/CommonConstants';
+import { CommonConstants, formatPrice, RouteUrls, StorageKeys, resolveMedia } from '../common/CommonConstants';
 import { ThemeManager } from '../common/ThemeManager';
 import { MallStore } from '../viewmodel/MallStore';
 import { Logger } from '../utils/Logger';
@@ -189,12 +189,12 @@ struct FavoritesPage {
         }
 
         Row({ space: 6 }) {
-          Text(`¥${goods.price}`)
+          Text(`¥${formatPrice(goods.price)}`)
             .fontSize(17)
             .fontWeight(FontWeight.Bold)
             .fontColor(this.getTheme().priceColor)
           if (goods.originalPrice > goods.price) {
-            Text(`¥${goods.originalPrice}`)
+            Text(`¥${formatPrice(goods.originalPrice)}`)
               .fontSize(12)
               .fontColor(CommonConstants.TEXT_MUTED)
               .decoration({ type: TextDecorationType.LineThrough })

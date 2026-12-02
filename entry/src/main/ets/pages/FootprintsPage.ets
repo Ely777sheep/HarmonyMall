@@ -8,7 +8,7 @@ import {
   ThemeId,
   ThemePalette
 } from '../model/MallModels';
-import { CommonConstants, RouteUrls, StorageKeys, resolveMedia } from '../common/CommonConstants';
+import { CommonConstants, formatPrice, RouteUrls, StorageKeys, resolveMedia } from '../common/CommonConstants';
 import { ThemeManager } from '../common/ThemeManager';
 import { MallStore } from '../viewmodel/MallStore';
 import { Logger } from '../utils/Logger';
@@ -219,7 +219,7 @@ struct FootprintsPage {
 
           Row() {
             Row({ space: 4 }) {
-              Text(`¥${entry.goods.price}`)
+              Text(`¥${formatPrice(entry.goods.price)}`)
                 .fontSize(17)
                 .fontWeight(FontWeight.Bold)
                 .fontColor(this.getTheme().priceColor)

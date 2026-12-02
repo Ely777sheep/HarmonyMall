@@ -10,7 +10,7 @@ import {
   ThemeId,
   ThemePalette
 } from '../model/MallModels';
-import { CommonConstants, resolveMedia, RouteUrls, StorageKeys } from '../common/CommonConstants';
+import { CommonConstants, formatPrice, resolveMedia, RouteUrls, StorageKeys } from '../common/CommonConstants';
 import { ThemeManager } from '../common/ThemeManager';
 import { MallStore } from '../viewmodel/MallStore';
 
@@ -249,13 +249,13 @@ struct SearchPage {
         Row() {
           Column({ space: 2 }) {
             Row({ space: 6 }) {
-              Text(`¥${item.price}`)
+              Text(`¥${formatPrice(item.price)}`)
                 .fontSize(18)
                 .fontWeight(FontWeight.Bold)
                 .fontColor(this.getTheme().priceColor)
 
               if (item.originalPrice > item.price) {
-                Text(`¥${item.originalPrice}`)
+                Text(`¥${formatPrice(item.originalPrice)}`)
                   .fontSize(11)
                   .fontColor(CommonConstants.TEXT_MUTED)
                   .decoration({ type: TextDecorationType.LineThrough, color: CommonConstants.TEXT_MUTED })

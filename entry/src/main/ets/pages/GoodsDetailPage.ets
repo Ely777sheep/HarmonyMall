@@ -11,7 +11,7 @@ import {
   ThemeId,
   ThemePalette
 } from '../model/MallModels';
-import { CommonConstants, resolveMedia, RouteUrls, StorageKeys } from '../common/CommonConstants';
+import { CommonConstants, formatPrice, resolveMedia, RouteUrls, StorageKeys } from '../common/CommonConstants';
 import { ThemeManager } from '../common/ThemeManager';
 import { MallStore } from '../viewmodel/MallStore';
 import { SkuSelectorSheet } from '../view/SkuSelectorSheet';
@@ -708,13 +708,13 @@ struct GoodsDetailPage {
                     .fontColor(this.getTheme().priceColor)
                     .margin({ bottom: 3 })
 
-                  Text(`${this.getDisplayPrice()}`)
+                  Text(`${formatPrice(this.getDisplayPrice())}`)
                     .fontSize(28)
                     .fontWeight(FontWeight.Bold)
                     .fontColor(this.getTheme().priceColor)
 
                   if (this.goods.originalPrice > this.getDisplayPrice()) {
-                    Text(`¥${this.goods.originalPrice}`)
+                    Text(`¥${formatPrice(this.goods.originalPrice)}`)
                       .fontSize(13)
                       .fontColor(CommonConstants.TEXT_MUTED)
                       .decoration({ type: TextDecorationType.LineThrough, color: CommonConstants.TEXT_MUTED })
@@ -722,7 +722,7 @@ struct GoodsDetailPage {
                   }
 
                   if (this.getSavingsAmount() > 0) {
-                    Text(`直降¥${this.getSavingsAmount()}`)
+                    Text(`直降¥${formatPrice(this.getSavingsAmount())}`)
                       .fontSize(11)
                       .fontWeight(FontWeight.Bold)
                       .fontColor('#FFFFFF')
@@ -762,7 +762,7 @@ struct GoodsDetailPage {
                 }
 
                 if (this.goods.groupBuyPrice > 0 && this.goods.groupBuyPrice < this.goods.price) {
-                  Text(`2人拼团价 ¥${this.goods.groupBuyPrice}`)
+                  Text(`2人拼团价 ¥${formatPrice(this.goods.groupBuyPrice)}`)
                     .fontSize(11)
                     .fontWeight(FontWeight.Medium)
                     .fontColor('#E11D48')

@@ -15,7 +15,7 @@ import {
   ThemeId,
   ThemePalette
 } from '../model/MallModels';
-import { CommonConstants, resolveMedia, RouteUrls, StorageKeys } from '../common/CommonConstants';
+import { CommonConstants, formatPrice, resolveMedia, RouteUrls, StorageKeys } from '../common/CommonConstants';
 import { ThemeManager } from '../common/ThemeManager';
 import { PROMO_BANNERS, QUICK_ACTIONS } from '../viewmodel/InitialData';
 import { ListDataSource } from '../viewmodel/ListDataSource';
@@ -616,11 +616,11 @@ export struct GoodsListComponent {
                 .height(68)
                 .objectFit(ImageFit.Cover)
                 .borderRadius(8)
-              Text(`¥${item.price}`)
+              Text(`¥${formatPrice(item.price)}`)
                 .fontSize(13)
                 .fontWeight(FontWeight.Bold)
                 .fontColor(this.getTheme().priceColor)
-              Text(`¥${item.originalPrice}`)
+              Text(`¥${formatPrice(item.originalPrice)}`)
                 .fontSize(10)
                 .fontColor(CommonConstants.TEXT_MUTED)
                 .decoration({ type: TextDecorationType.LineThrough, color: CommonConstants.TEXT_MUTED })
@@ -903,12 +903,12 @@ export struct GoodsListComponent {
               .fontSize(12)
               .fontWeight(FontWeight.Bold)
               .fontColor(this.getTheme().priceColor)
-            Text(`${item.price}`)
+            Text(`${formatPrice(item.price)}`)
               .fontSize(18)
               .fontWeight(FontWeight.Bold)
               .fontColor(this.getTheme().priceColor)
             if (item.originalPrice > item.price) {
-              Text(`¥${item.originalPrice}`)
+              Text(`¥${formatPrice(item.originalPrice)}`)
                 .fontSize(11)
                 .fontColor(CommonConstants.TEXT_MUTED)
                 .decoration({ type: TextDecorationType.LineThrough, color: CommonConstants.TEXT_MUTED })
@@ -1014,12 +1014,12 @@ export struct GoodsListComponent {
               .fontSize(11)
               .fontWeight(FontWeight.Bold)
               .fontColor(this.getTheme().priceColor)
-            Text(`${item.price}`)
+            Text(`${formatPrice(item.price)}`)
               .fontSize(16)
               .fontWeight(FontWeight.Bold)
               .fontColor(this.getTheme().priceColor)
             if (item.originalPrice > item.price) {
-              Text(`¥${item.originalPrice}`)
+              Text(`¥${formatPrice(item.originalPrice)}`)
                 .fontSize(10)
                 .fontColor(CommonConstants.TEXT_MUTED)
                 .decoration({ type: TextDecorationType.LineThrough, color: CommonConstants.TEXT_MUTED })

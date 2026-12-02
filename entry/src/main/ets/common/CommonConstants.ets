@@ -161,6 +161,17 @@ export class RouteUrls {
   static readonly SETTINGS: string = 'pages/SettingsPage';
 }
 
+/**
+ * 统一金额展示格式：保留两位小数，并对非法值兜底为 0.00。
+ * 全站价格文案都应经过该函数，避免同一商品在不同页面显示为 19 / 19.0 / 19.00。
+ */
+export function formatPrice(value: number): string {
+  if (!Number.isFinite(value)) {
+    return '0.00';
+  }
+  return value.toFixed(2);
+}
+
 export function resolveMedia(name: string): Resource {
   switch (name) {
     // App & Banner & State Illustrations (Section 4.1)
